@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <style>
+
+/* Order Tracking Timeline */
+.order-tracking {
+  padding: 1.5rem;
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.eta-countdown {
+  background: linear-gradient(135deg, #49568d 0%, #bfc6da 100%);
+  color: white;
+  padding: 2rem;
+  border-radius: 16px;
+  text-align: center;
+  margin-bottom: 2rem;
+  box-shadow: 0 10px 30px rgba(102, 126, 234, 0.3);
+}
+
+.eta-time {
+  font-size: 3rem;
+  font-weight: 700;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 2px;
+}
+
+.eta-label {
+  font-size: 0.9rem;
+  opacity: 0.9;
+  margin-top: 0.5rem;
+}
+
+.status-timeline {
+  position: relative;
+  padding-left: 2rem;
+}
+
+.timeline-step {
+  position: relative;
+  padding: 1.5rem 0 1.5rem 3rem;
+  margin-left: 1rem;
+}
+
+.timeline-step::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--border);
+}
+
+.timeline-step.completed::before {
+  background: var(--success);
+}
+
+.timeline-step.completed .step-icon {
+  background: var(--success);
+  color: white;
+}
+
+.timeline-step.current {
+  background: var(--surface);
+  border-radius: 12px;
+  margin-right: -1rem;
+  padding-right: 1rem;
+}
+
+.timeline-step.current::after {
+  content: '';
+  position: absolute;
+  left: -1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  background: var(--primary);
+  border-radius: 50%;
+  border: 4px solid white;
+  box-shadow: 0 0 0 4px var(--primary);
+  animation: pulse 2s infinite;
+}
+
+.timeline-step .step-icon {
+  font-size: 2rem;
+  margin-bottom: 0.5rem;
+  width: 60px;
+  height: 60px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: white;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+}
+
+.timeline-step .step-label {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+  font-size: 1.1rem;
+}
+
+.timeline-step .step-time {
+  font-size: 0.85rem;
+  color: var(--text-light);
+}
+
+/* Tip Options */
+.tip-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.tip-btn {
+  padding: 1rem 0.5rem;
+  border: 2px solid var(--border);
+  background: white;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-weight: 600;
+  text-align: center;
+  font-size: 0.95rem;
+}
+
+.tip-btn:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.tip-btn.selected {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+}
+
+.tip-amount {
+  font-size: 0.8rem;
+  display: block;
+  margin-top: 0.25rem;
+  opacity: 0.8;
+}
+
+.tip-btn.selected .tip-amount {
+  color: rgba(255,255,255,0.9);
+}
+
+/* Scheduled Order Picker */
+.scheduled-picker {
+    animation: slideDown 0.3s ease;
+    margin-top: 1rem;
+    padding: 1rem;
+    background: var(--surface);
+    border-radius: 12px;
+}
+
+.info-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    background: #dbeafe;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    color: #1e40af;
+    margin-top: 0.75rem;
+}
+
+/* Restaurant/Party Size Selector */
+.party-size-selector {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.size-btn {
+  padding: 0.75rem;
+  border: 2px solid var(--border);
+  background: white;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 1.1rem;
+  transition: all 0.2s ease;
+}
+
+.size-btn:hover {
+  border-color: var(--primary);
+}
+
+.size-btn.selected {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+
+.restaurant-hero {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.hero-image {
+  font-size: 5rem;
+  margin-bottom: 1rem;
+}
+
+.restaurant-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: center;
+  margin-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.restaurant-info span {
+  background: var(--surface);
+  padding: 0.5rem 1rem;
+  border-radius: 20px;
+}
+
+.slot-info {
+  font-size: 0.7rem;
+  color: var(--text-light);
+  margin-top: 0.25rem;
+}
+.party-size-selector {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+}
+
+.size-btn {
+    padding: 0.75rem;
+    border: 2px solid var(--border);
+    background: white;
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 1.1rem;
+    transition: all 0.2s ease;
+}
+
+.size-btn:hover {
+    border-color: var(--primary);
+}
+
+.size-btn.selected {
+    background: var(--primary);
+    color: white;
+    border-color: var(--primary);
+}
+
+.slot-info {
+    font-size: 0.7rem;
+    color: var(--text-light);
+    margin-top: 0.25rem;
+}
+
+/* Export Buttons */
+.export-buttons {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+
+.export-btn {
+    flex: 1;
+    padding: 0.75rem;
+    background: white;
+    border: 2px solid var(--primary);
+    border-radius: 8px;
+    color: var(--primary);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.export-btn:hover {
+    background: var(--primary);
+    color: white;
+}
+</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="description" content="QHop - Digital Hospitality Orders Management Platform">
+    <meta name="theme-color" content="#2563eb">
+    
+    <!-- FIXED: Updated meta tags -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    
+    <title>QHop - Hospitality Management Platform</title>
+    
+    <!-- FIXED: Use alternative font loading to avoid QUIC errors -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="styles.css">
+    
+    <!-- OPTIONAL: Fallback if Google Fonts fails -->
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <!-- Scripts -->
+    <script src="config.js"></script>
+    <script src="https://code.iconify.design/iconify-icon/1.0.8/iconify-icon.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script type="text/babel" src="qr-generator.js"></script>
+    <script type="text/babel" src="features.jsx"></script>
+    <script type="text/babel" src="startpage.jsx"></script>
+    <script type="text/babel" src="App.jsx"></script>
+    
+    <script>
+        // Request notification permission on load
+        if ('Notification' in window && Notification.permission === 'default') {
+            Notification.requestPermission();
+        }
+        
+        // Log any loading errors
+        window.addEventListener('error', function(e) {
+            console.error('Resource loading error:', e.filename, e.message);
+        });
+    </script>
+</body>
+</html>
