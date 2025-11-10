@@ -277,12 +277,15 @@ function App() {
     const [lastOrder, setLastOrder] = useState(null);
     const [stripe, setStripe] = useState(null);
     const [pollingIntervals, setPollingIntervals] = useState([]);
-    // ADD: Push Notifications System
-useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'default') {
-        Notification.requestPermission();
-    }
-}, []);
+    // Listen for catalog updates from admin panel
+    useEffect(() => {
+        const handleCatalogUpdate = () => {
+            console.log('Catalog update event received, refreshing menu...');
+            loadCatalog();
+        };
+        window.addEventListener('qhop-catalog-update', handleCatalogUpdate);
+        return () => window.removeEventListener('qhop-catalog-update', handleCatalogUpdate);
+    }, []);
 
 // ADD: Scheduled order notification reminders
 useEffect(() => {
@@ -642,6 +645,23 @@ useEffect(() => {
         return <window.QHopStartPage.LoadingScreen />;
     }
 
+    // Admin Panel Wrapper Component
+    function AdminPanelWrapper({ onClose }) {
+        const AdminPanelComponent = window.QHopAdminPanel;
+        if (!AdminPanelComponent) {
+            return (
+                <div className="modal-overlay" onClick={onClose}>
+                    <div className="modal">
+                        <div className="modal-body">
+                            <p>Admin panel loading...</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+        return <AdminPanelComponent onClose={onClose} />;
+    }
+
     return (
         <div className="app fade-in">
             <LanguageSelector 
@@ -692,12 +712,7 @@ useEffect(() => {
 
             <button className="admin-fab" onClick={() => setShowAdmin(true)} title="Admin Panel">⚙</button>
 
-            {showAdmin && (
-    <AdminPanelLoader 
-        onClose={() => setShowAdmin(false)} 
-        setScreen={setCurrentScreen} 
-    />
-)}
+            {showAdmin && <AdminPanelWrapper onClose={() => setShowAdmin(false)} />}
         </div>
     );
 }
@@ -989,18 +1004,28 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
     const addOns = catalog?.addOns || [];
     const zones = catalog?.zones || serviceZones;
 
-    // Check if item is available based on time
+    // Check if item is available based on time AND stock
     const isItemAvailable = (item) => {
+        // Check stock first
+        if (item.stock !== undefined && item.stock <= 0) {
+            return false;
+        }
+        // Check if item is marked as unavailable
+        if (!item.available) {
+            return false;
+        }
+        // Check time-based schedule (item schedule overrides category schedule)
         const category = categories.find(c => c.id === item.categoryId);
-        if (!category) return true;
-        return isMenuAvailable(category.schedule || 'allDay');
+        const schedule = item.schedule || (category?.schedule || 'allDay');
+        return isMenuAvailable(schedule);
     };
 
     const filteredItems = menuItems.filter(item => {
         const matchesCategory = selectedCategory === 'all' || item.categoryId === selectedCategory;
         const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                             item.description.toLowerCase().includes(searchQuery.toLowerCase());
-        return matchesCategory && matchesSearch && item.available;
+        // Show all items but mark unavailable ones differently
+        return matchesCategory && matchesSearch;
     });
 
     const activeCategory = selectedCategory === 'all'

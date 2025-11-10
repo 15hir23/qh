@@ -914,7 +914,8 @@ app.get('/api/categories', (req, res) => {
 app.get('/api/menu-items', (req, res) => {
   const { categoryId, dietary, search } = req.query;
   
-  let items = database.menuItems.filter(item => item.available);
+  // Return all items (including unavailable ones) so frontend can display them as greyed out
+  let items = [...database.menuItems];
   
   if (categoryId) {
     items = items.filter(item => item.categoryId === categoryId);
@@ -1161,6 +1162,48 @@ app.post('/api/bookings', (req, res) => {
   res.json({ success: true, booking });
 });
 
+// Update booking (reschedule)
+app.patch('/api/bookings/:bookingId', (req, res) => {
+  const { date, time, notes } = req.body;
+  const booking = database.bookings.find(b => b.id === req.params.bookingId);
+  
+  if (!booking) {
+    return res.status(404).json({ message: 'Booking not found' });
+  }
+  
+  if (date) booking.date = date;
+  if (time) booking.time = time;
+  if (notes !== undefined) booking.notes = notes;
+  
+  booking.statusHistory.push({
+    status: booking.status,
+    time: new Date().toISOString(),
+    note: date || time ? 'Booking rescheduled' : 'Booking updated'
+  });
+  booking.updatedAt = new Date().toISOString();
+  
+  res.json({ success: true, booking });
+});
+
+// Cancel booking
+app.patch('/api/bookings/:bookingId/cancel', (req, res) => {
+  const booking = database.bookings.find(b => b.id === req.params.bookingId);
+  
+  if (!booking) {
+    return res.status(404).json({ message: 'Booking not found' });
+  }
+  
+  booking.status = 'cancelled';
+  booking.statusHistory.push({
+    status: 'cancelled',
+    time: new Date().toISOString(),
+    note: 'Booking cancelled'
+  });
+  booking.updatedAt = new Date().toISOString();
+  
+  res.json({ success: true, booking });
+});
+
 // Get all bookings
 app.get('/api/bookings', (req, res) => {
   const { guestId, status } = req.query;
@@ -1253,6 +1296,21 @@ app.get('/api/admin/stats', (req, res) => {
   res.json(stats);
 });
 
+// Admin - Get all menu items
+app.get('/api/admin/menu-items', (req, res) => {
+  res.json(database.menuItems);
+});
+
+// Admin - Get single menu item
+app.get('/api/admin/menu-items/:itemId', (req, res) => {
+  const item = database.menuItems.find(i => i.id === req.params.itemId);
+  if (item) {
+    res.json(item);
+  } else {
+    res.status(404).json({ message: 'Item not found' });
+  }
+});
+
 // Admin - Add menu item
 app.post('/api/admin/menu-items', (req, res) => {
   const newItem = {
@@ -1278,6 +1336,54 @@ app.put('/api/admin/menu-items/:itemId', (req, res) => {
   } else {
     res.status(404).json({ message: 'Item not found' });
   }
+});
+
+// Admin - Update stock level
+app.patch('/api/admin/menu-items/:itemId/stock', (req, res) => {
+  const { stock, action } = req.body; // action: 'set', 'add', 'subtract'
+  const itemIndex = database.menuItems.findIndex(i => i.id === req.params.itemId);
+  
+  if (itemIndex === -1) {
+    return res.status(404).json({ message: 'Item not found' });
+  }
+  
+  const item = database.menuItems[itemIndex];
+  
+  if (action === 'set') {
+    item.stock = stock;
+  } else if (action === 'add') {
+    item.stock = (item.stock || 0) + stock;
+  } else if (action === 'subtract') {
+    item.stock = Math.max(0, (item.stock || 0) - stock);
+  }
+  
+  // Auto-disable if stock is 0, re-enable if stock > 0
+  if (item.stock <= 0) {
+    item.available = false;
+  } else if (item.stock > 0 && !item.available) {
+    // Re-enable if stock was added back
+    item.available = true;
+  }
+  
+  res.json({ success: true, item });
+});
+
+// Admin - Get stock summary
+app.get('/api/admin/stock-summary', (req, res) => {
+  const summary = {
+    totalItems: database.menuItems.length,
+    lowStock: database.menuItems.filter(i => (i.stock || 0) < 10 && i.stock > 0).length,
+    outOfStock: database.menuItems.filter(i => (i.stock || 0) === 0).length,
+    items: database.menuItems.map(item => ({
+      id: item.id,
+      name: item.name,
+      stock: item.stock || 0,
+      available: item.available,
+      categoryId: item.categoryId
+    }))
+  };
+  
+  res.json(summary);
 });
 
 // Admin - Delete menu item
