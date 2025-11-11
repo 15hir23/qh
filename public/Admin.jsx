@@ -200,6 +200,12 @@ function AdminPanel({ onClose }) {
                         >
                             Service Zones
                         </button>
+                        <button 
+                            className={`admin-tab ${activeTab === 'qr' ? 'active' : ''}`}
+                            onClick={() => setActiveTab('qr')}
+                        >
+                            QR Generator
+                        </button>
                     </div>
                     
                     <div style={{padding: '1.5rem', maxHeight: 'calc(95vh - 200px)', overflowY: 'auto'}}>
@@ -210,6 +216,7 @@ function AdminPanel({ onClose }) {
                         {activeTab === 'menu' && <MenuManagementView key={refreshKey} />}
                         {activeTab === 'stock' && <StockManagementView key={refreshKey} />}
                         {activeTab === 'zones' && <ZonesView key={refreshKey} />}
+                        {activeTab === 'qr' && <QRGeneratorView />}
                     </div>
                 </div>
             </div>
@@ -674,11 +681,16 @@ function MenuManagementView() {
 
     async function fetchMenuItems() {
         try {
+            setLoading(true);
             const response = await fetch('/api/admin/menu-items');
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
             const data = await response.json();
-            setMenuItems(data);
+            setMenuItems(data || []);
         } catch (error) {
             console.error('Failed to fetch menu items:', error);
+            alert('Failed to load menu items. Please check the server connection.');
         } finally {
             setLoading(false);
         }
@@ -776,48 +788,60 @@ function MenuManagementView() {
                 </select>
             </div>
 
-            <div className="admin-list">
-                {filteredItems.map(item => (
-                    <div key={item.id} className="admin-item">
-                        <div className="admin-item-header">
-                            <div>
-                                <div className="admin-item-id">{item.name}</div>
-                                <div className="admin-item-meta">
-                                    {categories.find(c => c.id === item.categoryId)?.name || item.categoryId} • {formatPrice(item.price)}
+            {filteredItems.length === 0 ? (
+                <div className="empty-state">
+                    <div className="empty-icon">🍽️</div>
+                    <div className="empty-text">
+                        {menuItems.length === 0 
+                            ? 'No menu items found. Click "Add New Item" to create your first menu item.'
+                            : `No items found in "${filterCategory === 'all' ? 'All Categories' : categories.find(c => c.id === filterCategory)?.name || filterCategory}" category.`
+                        }
+                    </div>
+                </div>
+            ) : (
+                <div className="admin-list">
+                    {filteredItems.map(item => (
+                        <div key={item.id} className="admin-item">
+                            <div className="admin-item-header">
+                                <div>
+                                    <div className="admin-item-id">{item.name}</div>
+                                    <div className="admin-item-meta">
+                                        {categories.find(c => c.id === item.categoryId)?.name || item.categoryId} • {formatPrice(item.price)}
+                                    </div>
+                                </div>
+                                <span className={`status-badge ${item.available ? 'status-ready' : 'status-cancelled'}`}>
+                                    {item.available ? 'Available' : 'Unavailable'}
+                                </span>
+                            </div>
+                            
+                            <div className="admin-item-content">
+                                <p style={{fontSize: '0.9rem', marginBottom: '0.5rem'}}>{item.description || item.headline}</p>
+                                <div style={{fontSize: '0.8rem', color: 'var(--text-light)'}}>
+                                    📦 Stock: {item.stock || 0} • ⏱️ Prep: {item.preparationTime || 15} min
+                                    {item.allergens && item.allergens.length > 0 && (
+                                        <span> • ⚠️ Allergens: {item.allergens.join(', ')}</span>
+                                    )}
                                 </div>
                             </div>
-                            <span className={`status-badge ${item.available ? 'status-ready' : 'status-cancelled'}`}>
-                                {item.available ? 'Available' : 'Unavailable'}
-                            </span>
-                        </div>
-                        
-                        <div className="admin-item-content">
-                            <p style={{fontSize: '0.9rem', marginBottom: '0.5rem'}}>{item.description || item.headline}</p>
-                            <div style={{fontSize: '0.8rem', color: 'var(--text-light)'}}>
-                                📦 Stock: {item.stock || 0} • ⏱️ Prep: {item.preparationTime || 15} min
-                                {item.allergens && item.allergens.length > 0 && (
-                                    <span> • ⚠️ Allergens: {item.allergens.join(', ')}</span>
-                                )}
+                            
+                            <div className="admin-item-actions">
+                                <button className="btn btn-sm btn-primary" onClick={() => setEditingItem(item)}>
+                                    Edit
+                                </button>
+                                <button className="btn btn-sm btn-secondary" onClick={async () => {
+                                    const updated = { ...item, available: !item.available };
+                                    await handleSaveItem(updated);
+                                }}>
+                                    {item.available ? 'Disable' : 'Enable'}
+                                </button>
+                                <button className="btn btn-sm btn-danger" onClick={() => handleDeleteItem(item.id)}>
+                                    Delete
+                                </button>
                             </div>
                         </div>
-                        
-                        <div className="admin-item-actions">
-                            <button className="btn btn-sm btn-primary" onClick={() => setEditingItem(item)}>
-                                Edit
-                            </button>
-                            <button className="btn btn-sm btn-secondary" onClick={async () => {
-                                const updated = { ...item, available: !item.available };
-                                await handleSaveItem(updated);
-                            }}>
-                                {item.available ? 'Disable' : 'Enable'}
-                            </button>
-                            <button className="btn btn-sm btn-danger" onClick={() => handleDeleteItem(item.id)}>
-                                Delete
-                            </button>
-                        </div>
-                    </div>
-                ))}
-            </div>
+                    ))}
+                </div>
+            )}
 
             {(editingItem || showAddForm) && (
                 <MenuItemEditor
@@ -1584,6 +1608,55 @@ function AssistanceView() {
                             </div>
                         </div>
                     ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+// ====================
+// QR GENERATOR VIEW
+// ====================
+function QRGeneratorView() {
+    const [showQRModal, setShowQRModal] = useState(false);
+
+    return (
+        <div>
+            <h2 style={{marginBottom: '1.5rem'}}>QR Code Generator</h2>
+            
+            <div className="card" style={{padding: '2rem', textAlign: 'center'}}>
+                <div style={{fontSize: '3rem', marginBottom: '1rem'}}>📱</div>
+                <h3 style={{marginBottom: '0.5rem'}}>Generate Guest QR Codes</h3>
+                <p style={{color: 'var(--text-light)', marginBottom: '1.5rem'}}>
+                    Create unique QR codes for guests that automatically load their room and guest information when scanned.
+                </p>
+                <button 
+                    className="btn btn-primary"
+                    onClick={() => setShowQRModal(true)}
+                >
+                    Generate QR Code
+                </button>
+            </div>
+
+            {showQRModal && (
+                <div style={{position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10000, backgroundColor: 'rgba(0,0,0,0.5)'}}>
+                    {window.QRCodeGenerator ? (
+                        React.createElement(window.QRCodeGenerator, {
+                            onClose: () => setShowQRModal(false)
+                        })
+                    ) : (
+                        <div className="modal-overlay" onClick={() => setShowQRModal(false)}>
+                            <div className="modal" onClick={(e) => e.stopPropagation()}>
+                                <div className="modal-header">
+                                    <h3 className="modal-title">QR Generator</h3>
+                                    <button className="close-btn" onClick={() => setShowQRModal(false)}>×</button>
+                                </div>
+                                <div className="modal-body">
+                                    <p>QR Code Generator is loading... Please refresh the page if this persists.</p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

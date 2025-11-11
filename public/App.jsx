@@ -167,28 +167,51 @@ class MockDataService {
 function addToCalendar(order) {
     if (!order) return;
     
+    try {
     const startDate = new Date(order.createdAt);
     const endDate = new Date(startDate.getTime() + (order.estimatedTime || 30) * 60000);
+        
+        // Format dates for iCal (YYYYMMDDTHHMMSSZ)
+        const formatICS = (date) => {
+            return date.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+        };
     
     const icsContent = `BEGIN:VCALENDAR
 VERSION:2.0
+PRODID:-//QHOP//Elmshire Hotel//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
 BEGIN:VEVENT
+UID:qhop-order-${order.id}@elmshirehotel.com
+DTSTAMP:${formatICS(new Date())}
 DTSTART:${formatICS(startDate)}
 DTEND:${formatICS(endDate)}
-SUMMARY:Order from ${appSettings.hotelName}
-DESCRIPTION:Order ID: ${order.id}
+SUMMARY:Order ${order.id} from ${appSettings.hotelName}
+DESCRIPTION:Order ID: ${order.id}\\nItems: ${order.items?.map(item => `${item.name} x${item.quantity}`).join(', ') || 'N/A'}\\nTotal: ${formatPrice(order.total)}
 LOCATION:${appSettings.hotelName}
 STATUS:CONFIRMED
+SEQUENCE:0
 END:VEVENT
 END:VCALENDAR`;
     
-    const blob = new Blob([icsContent], { type: 'text/calendar' });
+        const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = `order-${order.id}.ics`;
+        document.body.appendChild(link);
     link.click();
+        document.body.removeChild(link);
     URL.revokeObjectURL(url);
+        
+        // Show success notification
+        if (window.QHopUtils?.showNotification) {
+            window.QHopUtils.showNotification('Calendar Event Added', 'Order has been added to your calendar');
+        }
+    } catch (error) {
+        console.error('Error adding to calendar:', error);
+        alert('Failed to add order to calendar. Please try again.');
+    }
 }
 
 function addToWallet(order) {
@@ -275,17 +298,18 @@ function App() {
     const [showAdmin, setShowAdmin] = useState(false);
     const [gpsLocation, setGpsLocation] = useState(null);
     const [lastOrder, setLastOrder] = useState(null);
+    const [lastBooking, setLastBooking] = useState(null);
     const [stripe, setStripe] = useState(null);
     const [pollingIntervals, setPollingIntervals] = useState([]);
     // Listen for catalog updates from admin panel
-    useEffect(() => {
+useEffect(() => {
         const handleCatalogUpdate = () => {
             console.log('Catalog update event received, refreshing menu...');
             loadCatalog();
         };
         window.addEventListener('qhop-catalog-update', handleCatalogUpdate);
         return () => window.removeEventListener('qhop-catalog-update', handleCatalogUpdate);
-    }, []);
+}, []);
 
 // ADD: Scheduled order notification reminders
 useEffect(() => {
@@ -319,7 +343,7 @@ useEffect(() => {
             if (diffMinutes <= 60 && diffMinutes > 59) {
                 window.QHopUtils.showNotification(
                     'Booking Reminder',
-                    `Your ${booking.service.name} appointment is in 1 hour`
+                    `Your ${booking.service?.name || 'appointment'} appointment is in 1 hour`
                 );
             }
             
@@ -327,7 +351,7 @@ useEffect(() => {
             if (diffMinutes <= 15 && diffMinutes > 14) {
                 window.QHopUtils.showNotification(
                     'Booking Starting Soon',
-                    `Your ${booking.service.name} starts in 15 minutes. Please arrive 10 minutes early.`
+                    `Your ${booking.service?.name || 'appointment'} starts in 15 minutes. Please arrive 10 minutes early.`
                 );
             }
         });
@@ -380,6 +404,31 @@ useEffect(() => {
     useEffect(() => {
         loadCatalog();
     }, []);
+
+    // Sync local bookings to backend when guest is available (only once)
+    useEffect(() => {
+        if (guest && guest.id && !window._bookingsSynced) {
+            const localBookings = storage.get('bookings') || [];
+            if (Array.isArray(localBookings) && localBookings.length > 0) {
+                // Check if backend has any bookings first
+                APIService.get(`/api/bookings?guestId=${guest.id}`)
+                    .then(backendBookings => {
+                        if (!backendBookings || backendBookings.length === 0) {
+                            // Backend is empty, sync local bookings
+                            console.log('Backend is empty, syncing local bookings...');
+                            syncLocalBookingsToBackend();
+                        } else {
+                            console.log('Backend has bookings, skipping sync');
+                            window._bookingsSynced = true;
+                        }
+                    })
+                    .catch(() => {
+                        // If fetch fails, try to sync anyway
+                        syncLocalBookingsToBackend();
+                    });
+            }
+        }
+    }, [guest]);
 
     async function loadCatalog() {
         try {
@@ -436,6 +485,83 @@ useEffect(() => {
         }
     }
 
+    async function fetchBookings() {
+        try {
+            // Fetch bookings for current guest
+            const response = await APIService.get(`/api/bookings?guestId=${guest?.id || 'g001'}`);
+            console.log('Fetched bookings from backend:', response);
+            if (response && Array.isArray(response)) {
+                setBookings(response);
+                // Sync to localStorage
+                storage.set('bookings', response);
+                // Sync to global admin
+                if (!window.QHopAdmin.bookings) window.QHopAdmin.bookings = [];
+                window.QHopAdmin.bookings = response;
+                return response;
+            }
+        } catch (error) {
+            console.error('Failed to fetch bookings from API:', error);
+        }
+        return [];
+    }
+
+    // Sync existing localStorage bookings to backend
+    async function syncLocalBookingsToBackend() {
+        const localBookings = storage.get('bookings') || [];
+        if (!Array.isArray(localBookings) || localBookings.length === 0) {
+            return;
+        }
+
+        console.log(`Syncing ${localBookings.length} local bookings to backend...`);
+        
+        for (const booking of localBookings) {
+            // Skip if booking already has backend ID format (BKG-xxx)
+            if (booking.id && booking.id.startsWith('BKG-')) {
+                try {
+                    // Check if booking exists in backend
+                    const existing = await APIService.get(`/api/bookings/${booking.id}`).catch(() => null);
+                    if (existing) {
+                        console.log(`Booking ${booking.id} already exists in backend, skipping`);
+                        continue;
+                    }
+                } catch (e) {
+                    // Booking doesn't exist, create it
+                }
+            }
+
+            try {
+                // Create booking in backend
+                const apiResponse = await APIService.post('/api/bookings', {
+                    guestId: booking.guestId || 'g001',
+                    serviceId: booking.serviceId || booking.service?.id,
+                    date: booking.date,
+                    time: booking.time,
+                    therapistId: booking.therapistId || booking.therapist?.id,
+                    notes: booking.notes,
+                    paymentMethod: booking.paymentMethod || 'free',
+                    room: booking.room,
+                    upsells: booking.upsells || [],
+                    total: booking.total || 0,
+                    service: booking.service,
+                    restaurant: booking.restaurant,
+                    type: booking.type || 'spa',
+                    partySize: booking.partySize,
+                    occasion: booking.occasion,
+                    specialRequests: booking.specialRequests
+                });
+                
+                if (apiResponse?.booking) {
+                    console.log(`Synced booking ${booking.id} to backend as ${apiResponse.booking.id}`);
+                }
+            } catch (error) {
+                console.error(`Failed to sync booking ${booking.id}:`, error);
+            }
+        }
+
+        // Refresh bookings from backend after sync
+        await fetchBookings();
+    }
+
     async function initializeApp() {
         try {
             // Auto-detect language
@@ -454,6 +580,53 @@ useEffect(() => {
     
             const savedCart = storage.get('cart');
             if (savedCart) setCart(savedCart);
+    
+            // Load orders from localStorage first (for quick display)
+            const savedOrders = storage.get('orders');
+            if (savedOrders && Array.isArray(savedOrders)) {
+                setOrders(savedOrders);
+                // Also sync to global admin
+                if (!window.QHopAdmin.orders) window.QHopAdmin.orders = [];
+                window.QHopAdmin.orders = savedOrders;
+            }
+    
+            // Fetch bookings from backend first, fallback to localStorage
+            // Use mockGuest.id since guest state hasn't updated yet
+            try {
+                const backendBookings = await APIService.get(`/api/bookings?guestId=${mockGuest.id}`).catch(() => null);
+                console.log('Backend bookings on init:', backendBookings);
+                
+                if (backendBookings && Array.isArray(backendBookings) && backendBookings.length > 0) {
+                    setBookings(backendBookings);
+                    // Sync to localStorage
+                    storage.set('bookings', backendBookings);
+                    // Sync to global admin
+                    if (!window.QHopAdmin.bookings) window.QHopAdmin.bookings = [];
+                    window.QHopAdmin.bookings = backendBookings;
+                } else {
+                    // Check if we have local bookings that need syncing
+                    const savedBookings = storage.get('bookings');
+                    if (savedBookings && Array.isArray(savedBookings) && savedBookings.length > 0) {
+                        console.log(`Found ${savedBookings.length} local bookings, syncing to backend...`);
+                        // Try to sync local bookings to backend
+                        // Note: This will run after guest is set, so we'll do it in a useEffect
+                        setBookings(savedBookings);
+                        // Also sync to global admin
+                        if (!window.QHopAdmin.bookings) window.QHopAdmin.bookings = [];
+                        window.QHopAdmin.bookings = savedBookings;
+                    }
+                }
+            } catch (error) {
+                console.error('Failed to fetch bookings, using localStorage:', error);
+                // Fallback to localStorage
+                const savedBookings = storage.get('bookings');
+                if (savedBookings && Array.isArray(savedBookings)) {
+                    setBookings(savedBookings);
+                    // Also sync to global admin
+                    if (!window.QHopAdmin.bookings) window.QHopAdmin.bookings = [];
+                    window.QHopAdmin.bookings = savedBookings;
+                }
+            }
     
             const savedZone = storage.get('selectedZone') || 'room';
             setSelectedZone(savedZone);
@@ -515,6 +688,24 @@ useEffect(() => {
         storage.remove('cart');
     };
 
+    const handleCancelOrder = async (orderId) => {
+        setOrders(prev => {
+            const updated = prev.map(o => 
+                o.id === orderId ? { ...o, status: 'cancelled' } : o
+            );
+            // Save to localStorage
+            storage.set('orders', updated);
+            return updated;
+        });
+        // Also update in admin
+        if (window.QHopAdmin.orders) {
+            const adminOrder = window.QHopAdmin.orders.find(o => o.id === orderId);
+            if (adminOrder) {
+                adminOrder.status = 'cancelled';
+            }
+        }
+    };
+
     const placeOrder = async (orderData) => {
         const newOrder = {
             id: `ORD-${Date.now()}`,
@@ -526,12 +717,17 @@ useEffect(() => {
             guestId: guest.id,
             guestName: guest.name,
             room: guest.room,
-            statusTimestamps: {  // ✅ ADD THIS
+            statusTimestamps: {
                 pending: Date.now()
-            }  // ✅ Close the statusTimestamps object
-        };  // ✅ Close the newOrder object
+            }
+        };
      
-        setOrders(prev => [...prev, newOrder]);
+        setOrders(prev => {
+            const updated = [...prev, newOrder];
+            // Save to localStorage
+            storage.set('orders', updated);
+            return updated;
+        });
         setLastOrder(newOrder);
         
         // Store in global admin
@@ -544,15 +740,20 @@ useEffect(() => {
         const interval = setInterval(() => {
             const updatedOrder = window.QHopAdmin.orders.find(o => o.id === newOrder.id);
             if (updatedOrder && updatedOrder.status !== newOrder.status) {
-                // ✅ ADD TIMESTAMP when status changes
+                // ADD TIMESTAMP when status changes
                 if (!updatedOrder.statusTimestamps) {
                     updatedOrder.statusTimestamps = {};
                 }
                 updatedOrder.statusTimestamps[updatedOrder.status] = Date.now();
                 
-                setOrders(prev => prev.map(o => 
+                setOrders(prev => {
+                    const updated = prev.map(o => 
                     o.id === updatedOrder.id ? updatedOrder : o
-                ));
+                    );
+                    // Save to localStorage on status update
+                    storage.set('orders', updated);
+                    return updated;
+                });
                 
                 window.QHopUtils.showNotification(
                     'Order Update',
@@ -571,23 +772,108 @@ useEffect(() => {
     };
 
     const createBooking = async (bookingData) => {
-        const newBooking = {
+        // First, create booking via API
+        try {
+            console.log('Creating booking via API:', bookingData);
+            const apiResponse = await APIService.post('/api/bookings', {
+                guestId: guest.id,
+                serviceId: bookingData.service?.id,
+                date: bookingData.date,
+                time: bookingData.time,
+                therapistId: bookingData.therapistId || bookingData.therapist?.id,
+                notes: bookingData.notes,
+                paymentMethod: bookingData.paymentMethod || 'free',
+                room: guest.room,
+                upsells: bookingData.upsells || [],
+                total: bookingData.total || 0,
+                service: bookingData.service,
+                restaurant: bookingData.restaurant,
+                type: bookingData.type || (bookingData.restaurant ? 'restaurant' : (bookingData.service ? 'spa' : 'gym')),
+                partySize: bookingData.partySize,
+                occasion: bookingData.occasion,
+                specialRequests: bookingData.specialRequests
+            });
+            
+            console.log('API Response:', apiResponse);
+            
+            // Use API response if available
+            const newBooking = apiResponse?.booking || {
             id: `BKG-${Date.now()}`,
             ...bookingData,
             status: 'confirmed',
-            createdAt: Date.now(),
+                createdAt: new Date().toISOString(),
             guestId: guest.id,
             guestName: guest.name,
             room: guest.room
         };
 
-        setBookings(prev => [...prev, newBooking]);
+            console.log('New booking created:', newBooking);
+
+            // Update state
+            setBookings(prev => {
+                const updated = [...prev, newBooking];
+                // Save to localStorage
+                storage.set('bookings', updated);
+                return updated;
+            });
         
         // Store in global admin
         if (!window.QHopAdmin.bookings) window.QHopAdmin.bookings = [];
         window.QHopAdmin.bookings.unshift(newBooking);
+            
+            // Sync to backend storage
+            if (window.QHopStorage) {
+                window.QHopStorage.saveBooking(newBooking);
+            }
+            
+            // Refresh bookings from backend to ensure sync
+            setTimeout(async () => {
+                try {
+                    await fetchBookings();
+                } catch (e) {
+                    console.error('Failed to refresh bookings:', e);
+                }
+            }, 500);
+            
+            // Set last booking and navigate to success
+            setLastBooking(newBooking);
+            setCurrentScreen('success');
         
         return newBooking;
+        } catch (error) {
+            console.error('Failed to create booking via API:', error);
+            console.error('Error details:', error.response || error.message);
+            // Fallback to local creation
+            const newBooking = {
+                id: `BKG-${Date.now()}`,
+                ...bookingData,
+                status: 'confirmed',
+                createdAt: new Date().toISOString(),
+                guestId: guest.id,
+                guestName: guest.name,
+                room: guest.room,
+                type: bookingData.type || (bookingData.restaurant ? 'restaurant' : (bookingData.service ? 'spa' : 'gym'))
+            };
+
+            setBookings(prev => {
+                const updated = [...prev, newBooking];
+                storage.set('bookings', updated);
+                return updated;
+            });
+            
+            if (!window.QHopAdmin.bookings) window.QHopAdmin.bookings = [];
+            window.QHopAdmin.bookings.unshift(newBooking);
+            
+            // Save to local storage
+            if (window.QHopStorage) {
+                window.QHopStorage.saveBooking(newBooking);
+            }
+            
+            setLastBooking(newBooking);
+            setCurrentScreen('success');
+            
+            return newBooking;
+        }
     };
 
     const requestAssistance = async (type, details) => {
@@ -680,8 +966,11 @@ useEffect(() => {
 {currentScreen.startsWith('tracking-') && (
     <OrderTrackingScreen 
         order={orders.find(o => o.id === currentScreen.replace('tracking-', ''))}
+        orders={orders}
         setScreen={setCurrentScreen}
         language={language}
+        guest={guest}
+        onCancelOrder={handleCancelOrder}
     />
 )}
             {currentScreen === 'welcome' && <window.QHopStartPage.WelcomeScreen guest={guest} language={language} onContinue={() => setCurrentScreen('home')} />}
@@ -703,8 +992,8 @@ useEffect(() => {
             {currentScreen === 'spa' && <SpaScreen setScreen={setCurrentScreen} guest={guest} onBookingComplete={createBooking} language={language} />}
             {currentScreen === 'gym' && <GymScreen setScreen={setCurrentScreen} guest={guest} onBookingComplete={createBooking} language={language} />}
             {currentScreen === 'checkout' && <CheckoutScreen setScreen={setCurrentScreen} cart={cart} guest={guest} selectedZone={selectedZone} onPlaceOrder={placeOrder} language={language} />}
-            {currentScreen === 'success' && <SuccessScreen setScreen={setCurrentScreen} order={lastOrder} language={language} />}
-            {currentScreen === 'orders' && <OrdersScreen setScreen={setCurrentScreen} orders={orders} language={language} />}
+            {currentScreen === 'success' && <SuccessScreen setScreen={setCurrentScreen} order={lastOrder} booking={lastBooking} language={language} />}
+            {currentScreen === 'orders' && <OrdersScreen setScreen={setCurrentScreen} orders={orders} language={language} guest={guest} onCancelOrder={handleCancelOrder} />}
             {currentScreen === 'bookings' && <BookingsScreen setScreen={setCurrentScreen} bookings={bookings} language={language} />}
             {currentScreen === 'assistance' && <AssistanceScreen setScreen={setCurrentScreen} guest={guest} selectedZone={selectedZone} onRequest={requestAssistance} language={language} />}
 
@@ -726,109 +1015,6 @@ const orderStatusFlow = [
     { status: 'delivered', label: 'Delivered', icon: '🎉' }
   ];
   
-  // Live ETA countdown component
-  function OrderTrackingScreen({ order, setScreen, language }) {
-    const [timeRemaining, setTimeRemaining] = useState(order?.estimatedTime * 60 || 0);
-    
-    useEffect(() => {
-        if (!order) return;
-        
-        const timer = setInterval(() => {
-            setTimeRemaining(prev => Math.max(0, prev - 1));
-        }, 1000);
-        return () => clearInterval(timer);
-    }, [order]);
-
-    if (!order) {
-        return (
-            <div className="content">
-                <div className="empty-state">
-                    <div className="empty-icon">📋</div>
-                    <div className="empty-text">Order not found</div>
-                    <button className="btn btn-primary mt-2" onClick={() => setScreen('home')}>
-                        Back to Home
-                    </button>
-                </div>
-            </div>
-        );
-    }
-
-    const orderStatusFlow = [
-        { status: 'pending', label: 'Order Submitted', icon: '📝' },
-        { status: 'confirmed', label: 'Confirmed by Kitchen', icon: '✓' },
-        { status: 'preparing', label: 'In Preparation', icon: '👨‍🍳' },
-        { status: 'ready', label: 'Ready for Delivery', icon: '✅' },
-        { status: 'delivering', label: 'Out for Delivery', icon: '🚗' },
-        { status: 'delivered', label: 'Delivered', icon: '🎉' }
-    ];
-
-    function getStepStatus(status) {
-        const statuses = ['pending', 'confirmed', 'preparing', 'ready', 'delivering', 'delivered'];
-        const currentIndex = statuses.indexOf(order.status);
-        const stepIndex = statuses.indexOf(status);
-        
-        if (stepIndex < currentIndex) return 'completed';
-        if (stepIndex === currentIndex) return 'current';
-        return 'pending';
-    }
-
-    function formatTime(timestamp) {
-        return new Date(timestamp).toLocaleTimeString('en-US', { 
-            hour: '2-digit', 
-            minute: '2-digit' 
-        });
-    }
-
-    return (
-        <>
-            <header className="header">
-                <div className="header-left">
-                    <button className="back-btn" onClick={() => setScreen('orders')}>←</button>
-                    <div className="logo">Order Tracking</div>
-                </div>
-            </header>
-            
-            <div className="order-tracking">
-                <div className="eta-countdown">
-                    <div className="eta-time">
-                        {Math.floor(timeRemaining / 60)}:{String(timeRemaining % 60).padStart(2, '0')}
-                    </div>
-                    <div className="eta-label">Estimated Time Remaining</div>
-                </div>
-                
-                <div className="status-timeline">
-                    {orderStatusFlow.map((step, idx) => (
-                        <div key={step.status} className={`timeline-step ${getStepStatus(step.status)}`}>
-                            <div className="step-icon">{step.icon}</div>
-                            <div className="step-label">{step.label}</div>
-                            {order.statusTimestamps?.[step.status] && (
-                                <div className="step-time">{formatTime(order.statusTimestamps[step.status])}</div>
-                            )}
-                        </div>
-                    ))}
-                </div>
-                
-                <div className="card mt-3">
-                    <h3>Order Details</h3>
-                    <div className="summary-row">
-                        <span>Order ID:</span>
-                        <span>{order.id}</span>
-                    </div>
-                    <div className="summary-row">
-                        <span>Total:</span>
-                        <span>{formatPrice(order.total)}</span>
-                    </div>
-                    <div className="summary-row">
-                        <span>Items:</span>
-                        <span>
-                            {order.items.map(item => `${item.name} × ${item.quantity}`).join(', ')}
-                        </span>
-                    </div>
-                </div>
-            </div>
-        </>
-    );
-}
   function getStepStatus(order, status) {
     const statuses = ['pending', 'confirmed', 'preparing', 'ready', 'delivering', 'delivered'];
     const currentIndex = statuses.indexOf(order.status);
@@ -927,7 +1113,7 @@ function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, select
 
             <div className="content">
                 <div className="home-hero">
-                    <h2 className="section-title">{t('whatToDo', language)}</h2>
+                <h2 className="section-title">{t('whatToDo', language)}</h2>
                     <p className="home-subtitle">Choose a service to get started</p>
                 </div>
 
@@ -937,11 +1123,19 @@ function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, select
                             src="image/Roomservice.png" 
                             alt="Room Service"
                             className="home-card-image"
+                            onError={(e) => {
+                                e.target.src = 'image/Roomservice.png';
+                                e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                };
+                            }}
                         />
+                        <div className="home-card-icon-fallback" style={{display: 'none', fontSize: '4rem'}}>🍽️</div>
                         <div className="home-card-content">
-                            <div className="card-title">{t('roomService', language)}</div>
-                            <p className="card-description">{t('roomServiceDesc', language)}</p>
-                        </div>
+                        <div className="card-title">{t('roomService', language)}</div>
+                        <p className="card-description">{t('roomServiceDesc', language)}</p>
+                    </div>
                         <div className="home-card-arrow">→</div>
                     </div>
                     
@@ -950,10 +1144,26 @@ function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, select
                             src="image/restaurant.png" 
                             alt="Restaurant"
                             className="home-card-image"
+                            onError={(e) => {
+                                e.target.src = 'image/restaurant.png';
+                                e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                };
+                            }}
                         />
+                        <div className="home-card-icon-fallback" style={{display: 'none', fontSize: '4rem'}}>🍽️</div>
                         <div className="home-card-content">
-                            <div className="card-title">Restaurants</div>
-                            <p className="card-description">Make table reservations</p>
+  <div className="card-title">Restaurants</div>
+  <p className="card-description">Make table reservations</p>
+                            {(() => {
+                                const nextSlot = window.QHopStorage?.getNextAvailableSlot?.('restaurant');
+                                return nextSlot ? (
+                                    <div style={{fontSize: '0.85rem', color: 'var(--primary)', fontWeight: '600', marginTop: '0.5rem'}}>
+                                        Next: {new Date(nextSlot.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at {nextSlot.time}
+</div>
+                                ) : null;
+                            })()}
                         </div>
                         <div className="home-card-arrow">→</div>
                     </div>
@@ -963,36 +1173,76 @@ function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, select
                             src="image/spawellness.png" 
                             alt="Spa & Wellness"
                             className="home-card-image"
+                            onError={(e) => {
+                                e.target.src = 'image/spawellness.png';
+                                e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                };
+                            }}
                         />
+                        <div className="home-card-icon-fallback" style={{display: 'none', fontSize: '4rem'}}>💆</div>
                         <div className="home-card-content">
-                            <div className="card-title">{t('spaWellness', language)}</div>
-                            <p className="card-description">{t('spaWellnessDesc', language)}</p>
+                        <div className="card-title">{t('spaWellness', language)}</div>
+                        <p className="card-description">{t('spaWellnessDesc', language)}</p>
+                            {(() => {
+                                const nextSlot = window.QHopStorage?.getNextAvailableSlot?.('spa');
+                                return nextSlot ? (
+                                    <div style={{fontSize: '0.85rem', color: 'var(--primary)', fontWeight: '600', marginTop: '0.5rem'}}>
+                                        Next: {new Date(nextSlot.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at {nextSlot.time}
+                                    </div>
+                                ) : null;
+                            })()}
                         </div>
                         <div className="home-card-arrow">→</div>
                     </div>
-                    
+
                     <div className="home-card home-card-red" onClick={() => setScreen('gym')}>
                         <img 
                             src="image/gym.png" 
                             alt="Gym & Fitness"
                             className="home-card-image"
+                            onError={(e) => {
+                                e.target.src = 'image/gym.png';
+                                e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                };
+                            }}
                         />
+                        <div className="home-card-icon-fallback" style={{display: 'none', fontSize: '4rem'}}>💪</div>
                         <div className="home-card-content">
-                            <div className="card-title">{t('gymFitness', language)}</div>
-                            <p className="card-description">{t('gymFitnessDesc', language)}</p>
+                        <div className="card-title">{t('gymFitness', language)}</div>
+                        <p className="card-description">{t('gymFitnessDesc', language)}</p>
+                            {(() => {
+                                const nextSlot = window.QHopStorage?.getNextAvailableSlot?.('gym');
+                                return nextSlot ? (
+                                    <div style={{fontSize: '0.85rem', color: 'var(--primary)', fontWeight: '600', marginTop: '0.5rem'}}>
+                                        Next: {new Date(nextSlot.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at {nextSlot.time}
+                                    </div>
+                                ) : null;
+                            })()}
                         </div>
                         <div className="home-card-arrow">→</div>
                     </div>
-                    
+                
                     <div className="home-card home-card-cyan" onClick={() => setScreen('assistance')}>
                         <img 
                             src="image/callassist.png" 
                             alt="Call Assistance"
                             className="home-card-image"
+                            onError={(e) => {
+                                e.target.src = 'image/callassist.png';
+                                e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                };
+                            }}
                         />
+                        <div className="home-card-icon-fallback" style={{display: 'none', fontSize: '4rem'}}>📞</div>
                         <div className="home-card-content">
-                            <div className="card-title">{t('callAssistance', language)}</div>
-                            <p className="card-description">{t('callAssistanceDesc', language)}</p>
+                        <div className="card-title">{t('callAssistance', language)}</div>
+                        <p className="card-description">{t('callAssistanceDesc', language)}</p>
                         </div>
                         <div className="home-card-arrow">→</div>
                     </div>
@@ -1179,14 +1429,14 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
                     <div className="logo">{t('menu', language)}</div>
                 </div>
                 <div className="header-right">
-                    <button className="icon-btn zone-btn" onClick={() => setShowZoneSelect(true)}>
-                        <span className="zone-text">
-                            {selectedZone
+                <button className="icon-btn zone-btn" onClick={() => setShowZoneSelect(true)}>
+  <span className="zone-text">
+    {selectedZone
                                 ? zones.find(z => z.id === selectedZone)?.name
                                 : 'Select Zone'}
                         </span>
                         {renderIconGlyph(zones.find(z => z.id === selectedZone)?.icon || 'lucide:map-pin')}
-                    </button>
+</button>
 
                     <button className="icon-btn" onClick={onCartClick}>
                         🛒
@@ -1212,7 +1462,11 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
                     </div>
                 ) : (
                     <>
-                        <div className="menu-hero-wrapper" style={{ backgroundImage: `url(${blurredBgImage})` }}>
+                        <div 
+                            key={`hero-${selectedCategory}`}
+                            className="menu-hero-wrapper" 
+                            style={{ backgroundImage: `url(${blurredBgImage})` }}
+                        >
                             <div className="menu-hero-overlay"></div>
                             <div className="menu-hero-content" style={{ '--hero-accent': heroAccent }}>
                                 <div className="menu-hero-text">
@@ -1261,8 +1515,8 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
                     {categories.map(cat => {
                         const isCategoryAvailable = isMenuAvailable(cat.schedule || 'allDay');
                         return (
-                            <button 
-                                key={cat.id}
+                        <button 
+                            key={cat.id}
                                 className={`filter-tab ${selectedCategory === cat.id ? 'active' : ''} ${!isCategoryAvailable ? 'disabled' : ''}`}
                                 onClick={() => isCategoryAvailable && setSelectedCategory(cat.id)}
                                 disabled={!isCategoryAvailable}
@@ -1272,7 +1526,7 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
                                 {!isCategoryAvailable && (
                                     <span className="unavailable-badge">Off Hours</span>
                                 )}
-                            </button>
+                        </button>
                         );
                     })}
                 </div>
@@ -1284,7 +1538,7 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
                         const availabilityInfo = !itemAvailable ? getNextMenuAvailability(itemCategory?.schedule || 'allDay') : null;
                         return (
                             <article 
-                                key={item.id} 
+                            key={item.id} 
                                 className={`menu-card ${!itemAvailable ? 'unavailable' : ''}`}
                                 onClick={() => itemAvailable && setSelectedItem(item)}
                             >
@@ -1298,7 +1552,7 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
                                     ) : (
                                         <div className="menu-card-placeholder">
                                             <span>🍽️</span>
-                                        </div>
+                                </div>
                                     )}
                                     {!itemAvailable && (
                                         <div className="unavailable-overlay">
@@ -1330,18 +1584,18 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
                                     <p className="menu-card-description">{item.description}</p>
                                     <div className="menu-card-meta">
                                         {(item.dietary || []).map(d => (
-                                            <span key={d} className="tag tag-success">{d}</span>
-                                        ))}
+                                        <span key={d} className="tag tag-success">{d}</span>
+                                    ))}
                                         {(item.allergens || []).map(a => (
-                                            <span key={a} className="tag tag-warning">{a}</span>
-                                        ))}
+                                        <span key={a} className="tag tag-warning">{a}</span>
+                                    ))}
                                         {item.preparationTime && (
                                             <span className="tag tag-info">
                                                 {item.preparationTime} {t('minutes', language)}
                                             </span>
                                         )}
-                                    </div>
                                 </div>
+                            </div>
                             </article>
                         );
                     })}
@@ -1378,45 +1632,462 @@ function MenuScreen({ setScreen, addToCart, cartCount, onCartClick, language, se
         </>
     );
 }
-function SuccessScreen({ setScreen, order, language }) {
+  function OrderTrackingScreen({ order, orders, setScreen, language, guest, onCancelOrder }) {
+    const [showSupportChat, setShowSupportChat] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
+    const [deliveryLocation, setDeliveryLocation] = useState(null);
+    const [mapInitialized, setMapInitialized] = useState(false);
+    const mapRef = useRef(null);
+    const deliveryMarkerRef = useRef(null);
+    const { appSettings } = window.QHopConfig;
+    
+    // Initialize delivery tracking map
+    useEffect(() => {
+        if (order && order.status === 'delivering' && window.QHopMap && !mapInitialized) {
+            let interval = null;
+            
+            // Wait for Leaflet to load and container to exist
+            const initMap = () => {
+                const mapContainer = document.getElementById('delivery-map-container');
+                if (!mapContainer) {
+                    // Container doesn't exist yet, try again
+                    setTimeout(initMap, 100);
+                    return;
+                }
+                
+                if (!window.L) {
+                    // Leaflet not loaded yet, try again
+                    setTimeout(initMap, 100);
+                    return;
+                }
+                
+                if (mapRef.current) {
+                    // Map already initialized
+                    return;
+                }
+                
+                try {
+                    const startLocation = { lat: 40.7128, lng: -74.0060 };
+                    const destination = window.QHopMap.getLocationCoordinates('default');
+                    
+                    // Initialize map
+                    mapRef.current = window.L.map(mapContainer, {
+                        zoom: 15,
+                        center: [startLocation.lat, startLocation.lng]
+                    });
+                    
+                    // Add OpenStreetMap tiles (free, no API key)
+                    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '© OpenStreetMap contributors',
+                        maxZoom: 19
+                    }).addTo(mapRef.current);
+                    
+                    // Add destination marker (red)
+                    window.L.marker([destination.lat, destination.lng], {
+                        icon: window.L.icon({
+                            iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png',
+                            shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
+                            iconSize: [25, 41],
+                            iconAnchor: [12, 41],
+                            popupAnchor: [1, -34],
+                            shadowSize: [41, 41]
+                        })
+                    })
+                        .addTo(mapRef.current)
+                        .bindPopup('Your Room')
+                        .openPopup();
+                    
+                    setMapInitialized(true);
+                    
+                    // Start simulating delivery location
+                    interval = window.QHopMap.simulateDeliveryLocation(order.id, (location) => {
+                        setDeliveryLocation(location);
+                        
+                        // Update map marker position
+                        if (window.L && mapRef.current && location.lat && location.lng) {
+                            if (!deliveryMarkerRef.current) {
+                                // Create delivery marker (blue)
+                                deliveryMarkerRef.current = window.L.marker([location.lat, location.lng], {
+                                    icon: window.L.icon({
+                                        iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png',
+                                        shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
+                                        iconSize: [25, 41],
+                                        iconAnchor: [12, 41],
+                                        popupAnchor: [1, -34],
+                                        shadowSize: [41, 41]
+                                    })
+                                })
+                                    .addTo(mapRef.current)
+                                    .bindPopup('Delivery Location');
+                            } else {
+                                deliveryMarkerRef.current.setLatLng([location.lat, location.lng]);
+                            }
+                            
+                            // Center map on delivery location
+                            mapRef.current.setView([location.lat, location.lng], 15);
+                        }
+                    });
+                } catch (error) {
+                    console.error('Error initializing map:', error);
+                }
+            };
+            
+            // Start initialization
+            initMap();
+            
+            return () => {
+                if (interval) clearInterval(interval);
+            };
+        }
+    }, [order, mapInitialized]);
+    
+    // Calculate estimated delivery time (current time + estimated minutes)
+    const getEstimatedDeliveryTime = () => {
+        if (!order || order.status === 'delivered' || order.status === 'cancelled') return null;
+        const estimatedMinutes = order.estimatedTime || 25;
+        const deliveryTime = new Date(order.createdAt);
+        deliveryTime.setMinutes(deliveryTime.getMinutes() + estimatedMinutes);
+        return deliveryTime;
+    };
+    
+    const getStepStatus = (stepStatus) => {
+        const orderStatuses = ['pending', 'confirmed', 'preparing', 'ready', 'delivering', 'delivered'];
+        const currentIndex = orderStatuses.indexOf(order.status);
+        const stepIndex = orderStatuses.indexOf(stepStatus);
+        
+        if (stepIndex < currentIndex) return 'completed';
+        if (stepIndex === currentIndex) return 'active';
+        return 'pending';
+    };
+    
+    const formatTime = (timestamp) => {
+        if (!timestamp) return '';
+        return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    };
+    
+    const estimatedDeliveryTime = getEstimatedDeliveryTime();
+    
+    return (
+        <>
+            <header className="header">
+                <div className="header-left">
+                    <button className="back-btn" onClick={() => {
+                        // Always go back to orders screen (most common use case)
+                        // If coming from success screen, it will handle navigation appropriately
+                        setScreen('orders');
+                    }}>←</button>
+                    <div className="logo">{t('orderTracking', language)}</div>
+                </div>
+                <div className="header-right">
+                    <button className="icon-btn" onClick={() => setShowSupportChat(true)} title={t('needHelp', language)}>
+                        💬
+                    </button>
+                </div>
+            </header>
+            
+            <div className="content">
+                <div className="order-tracking">
+                    {/* Order Header Card */}
+                    <div className="card" style={{background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', color: 'white', border: 'none'}}>
+                        <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem'}}>
+                            <div>
+                                <div style={{fontSize: '0.85rem', opacity: 0.9, marginBottom: '0.25rem'}}>Order Number</div>
+                                <h2 style={{margin: 0, fontSize: '1.5rem', fontWeight: '700'}}>{order.id}</h2>
+                            </div>
+                            <div className={`status-badge status-${order.status}`} style={{background: 'rgba(255,255,255,0.2)', color: 'white', border: '1px solid rgba(255,255,255,0.3)'}}>
+                                {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
+                            </div>
+                        </div>
+                        
+                        {estimatedDeliveryTime && order.status !== 'delivered' && order.status !== 'cancelled' && (
+                            <div style={{padding: '1rem', background: 'rgba(255,255,255,0.15)', borderRadius: '12px', backdropFilter: 'blur(10px)'}}>
+                                <div style={{fontSize: '0.85rem', opacity: 0.9, marginBottom: '0.5rem'}}>
+                                    {t('estimatedDelivery', language)}
+                                </div>
+                                <div style={{fontSize: '2rem', fontWeight: '700'}}>
+                                    {estimatedDeliveryTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                    
+                    {/* Status Timeline */}
+                    <div className="card mt-3">
+                        <h3 style={{marginBottom: '1.5rem', fontSize: '1.1rem'}}>Order Status</h3>
+                        <div className="status-timeline">
+                            {orderStatusFlow.map((step, idx) => {
+                                const stepStatus = getStepStatus(step.status);
+                                const timestamp = order.statusTimestamps?.[step.status];
+                                return (
+                                    <div key={step.status} className={`timeline-step ${stepStatus}`}>
+                                        <div className="step-icon">{step.icon}</div>
+                                        <div className="step-content">
+                                            <div className="step-label">{step.label}</div>
+                                            {timestamp && (
+                                                <div className="step-time">{formatTime(timestamp)}</div>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                    
+                    {/* Live Delivery Tracking Map */}
+                    {order.status === 'delivering' && (
+                        <div className="card mt-3">
+                            <div style={{display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem'}}>
+                                <span style={{fontSize: '1.5rem'}}>📍</span>
+                                <h3 style={{margin: 0, fontSize: '1.1rem'}}>Live Delivery Tracking</h3>
+                            </div>
+                            <div 
+                                id="delivery-map-container" 
+                                style={{
+                                    width: '100%', 
+                                    height: '300px', 
+                                    borderRadius: '12px', 
+                                    overflow: 'hidden', 
+                                    marginTop: '1rem',
+                                    border: '2px solid var(--border)',
+                                    background: '#f8f9fa'
+                                }}
+                            />
+                            {deliveryLocation && (
+                                <div style={{marginTop: '1rem', padding: '1rem', background: 'var(--bg-light)', borderRadius: '12px'}}>
+                                    <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem'}}>
+                                        <span style={{fontSize: '0.9rem', color: 'var(--text-light)'}}>Delivery Progress</span>
+                                        <span style={{fontSize: '1rem', fontWeight: '600', color: 'var(--primary)'}}>
+                                            {Math.round(deliveryLocation.progress)}%
+                                        </span>
+                                    </div>
+                                    <div style={{width: '100%', height: '8px', background: '#e0e0e0', borderRadius: '4px', overflow: 'hidden'}}>
+                                        <div 
+                                            style={{
+                                                width: `${deliveryLocation.progress}%`,
+                                                height: '100%',
+                                                background: 'linear-gradient(90deg, #667eea 0%, #764ba2 100%)',
+                                                transition: 'width 0.3s ease'
+                                            }}
+                                        />
+                                    </div>
+                                    {deliveryLocation.isDelivered && (
+                                        <div style={{marginTop: '1rem', padding: '0.75rem', background: 'var(--success)', color: 'white', borderRadius: '8px', textAlign: 'center', fontWeight: '600'}}>
+                                            ✓ Order Delivered!
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    
+                    {/* Order Details */}
+                    <div className="card mt-3">
+                        <h3 style={{marginBottom: '1rem', fontSize: '1.1rem'}}>Order Details</h3>
+                        <div className="summary-row">
+                            <span style={{color: 'var(--text-light)'}}>Order ID:</span>
+                            <span style={{fontWeight: '600'}}>{order.id}</span>
+                        </div>
+                        <div className="summary-row">
+                            <span style={{color: 'var(--text-light)'}}>Status:</span>
+                            <span className={`status-badge status-${order.status}`}>{order.status}</span>
+                        </div>
+                        <div className="summary-row">
+                            <span style={{color: 'var(--text-light)'}}>Total:</span>
+                            <span style={{fontWeight: '700', fontSize: '1.1rem', color: 'var(--primary)'}}>{formatPrice(order.total)}</span>
+                        </div>
+                        {order.deliveryMethod && (
+                            <div className="summary-row">
+                                <span style={{color: 'var(--text-light)'}}>Delivery:</span>
+                                <span style={{fontWeight: '600'}}>{order.deliveryMethod === 'room' ? 'Deliver to Room' : 'Leave at Door'}</span>
+                            </div>
+                        )}
+                        {order.items && order.items.length > 0 && (
+                            <div style={{marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border)'}}>
+                                <div style={{fontWeight: '600', marginBottom: '0.75rem'}}>Items:</div>
+                                {order.items.map((item, idx) => (
+                                    <div key={idx} style={{display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.9rem'}}>
+                                        <span>{item.name} × {item.quantity}</span>
+                                        <span>{formatPrice(item.price * item.quantity)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                    
+                    {/* Cancel Order */}
+                    {order.status !== 'delivered' && order.status !== 'cancelled' && (
+                        <div className="card mt-3">
+                            <button 
+                                className="btn btn-danger btn-full" 
+                                onClick={async () => {
+                                    if (confirm('Are you sure you want to cancel this order?')) {
+                                        setCancelling(true);
+                                        await onCancelOrder(order.id);
+                                        setCancelling(false);
+                                    }
+                                }}
+                                disabled={cancelling}
+                                style={{padding: '1rem', fontSize: '1rem'}}
+                            >
+                                {cancelling ? 'Cancelling...' : 'Cancel Order'}
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </div>
+            
+            {showSupportChat && (
+                <SupportChat 
+                    order={order}
+                    orders={orders}
+                    guest={guest}
+                    onClose={() => setShowSupportChat(false)}
+                    language={language}
+                />
+            )}
+        </>
+    );
+}
+
+function SuccessScreen({ setScreen, order, booking, language }) {
+    const isBooking = !!booking;
+    const data = booking || order;
+    
+    // Render map for bookings
+    useEffect(() => {
+        if (booking && window.QHopMap) {
+            const location = window.QHopMap.getLocationCoordinates(booking.type || 'spa');
+            window.QHopMap.renderMapEmbed(location, 'booking-map-container', {
+                width: '100%',
+                height: '200px'
+            });
+        }
+    }, [booking]);
+    
     return (
         <>
             <header className="header">
                 <div className="header-left">
                     <button className="back-btn" onClick={() => setScreen('home')}>←</button>
-                    <div className="logo">{t('orderConfirmed', language)}</div>
+                    <div className="logo">{isBooking ? 'Booking Confirmed' : t('orderConfirmed', language)}</div>
                 </div>
             </header>
             
             <div className="content" style={{display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', textAlign: 'center'}}>
                 <div className="success-icon">✓</div>
-                <h2 className="success-title">{t('orderConfirmed', language)}</h2>
+                <h2 className="success-title">{isBooking ? 'Booking Confirmed!' : t('orderConfirmed', language)}</h2>
                 <p style={{marginBottom: '2rem', color: 'var(--text-light)'}}>
-                    {t('orderPlaced', language)}
+                    {isBooking ? 'Your appointment has been confirmed. We look forward to seeing you!' : t('orderPlaced', language)}
                 </p>
                 
-                {order && (
-                    <div className="card" style={{maxWidth: '400px', width: '100%'}}>
-                        <h3 style={{marginBottom: '1rem'}}>{t('orderNumber', language)}</h3>
+                {data && (
+                    <div className="card" style={{maxWidth: '500px', width: '100%'}}>
+                        <h3 style={{marginBottom: '1rem'}}>{isBooking ? 'Booking Details' : t('orderNumber', language)}</h3>
                         <div style={{fontSize: '1.5rem', fontWeight: '700', color: 'var(--primary)', marginBottom: '1rem'}}>
-                            {order.id}
+                            {data.id}
                         </div>
+                        
+                        {isBooking ? (
+                            <>
+                                <div className="summary-row">
+                                    <span>Service:</span>
+                                    <span>{booking.service?.name || 'Spa Treatment'}</span>
+                                </div>
+                                <div className="summary-row">
+                                    <span>Date:</span>
+                                    <span>{new Date(booking.date).toLocaleDateString()}</span>
+                                </div>
+                                <div className="summary-row">
+                                    <span>Time:</span>
+                                    <span>{booking.time}</span>
+                                </div>
+                                {booking.therapist && (
+                                    <div className="summary-row">
+                                        <span>Therapist:</span>
+                                        <span>{booking.therapist.name || booking.therapist}</span>
+                                    </div>
+                                )}
+                                <div className="summary-row">
+                                    <span>Total:</span>
+                                    <span>{formatPrice(booking.total || booking.service?.price || 0)}</span>
+                                </div>
+                                
+                                {/* Location Map */}
+                                <div style={{marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid var(--border)'}}>
+                                    <h4 style={{marginBottom: '0.75rem', fontSize: '0.9rem', color: 'var(--text-light)'}}>Location</h4>
+                                    <div 
+                                        id="booking-map-container" 
+                                        style={{width: '100%', height: '200px', borderRadius: '12px', overflow: 'hidden', marginBottom: '0.75rem'}}
+                                    />
+                                    <button 
+                                        className="btn btn-secondary btn-sm btn-full"
+                                        onClick={() => {
+                                            const location = window.QHopMap?.getLocationCoordinates(booking.type || 'spa');
+                                            window.open(window.QHopMap?.getGoogleMapsDirectionsUrl(location), '_blank');
+                                        }}
+                                    >
+                                        Get Directions
+                                    </button>
+                                </div>
+                                
+                                {/* Calendar Integration */}
+                                <div style={{marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid var(--border)'}}>
+                                    <h4 style={{marginBottom: '0.75rem', fontSize: '0.9rem', color: 'var(--text-light)'}}>Add to Calendar</h4>
+                                    <div style={{display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center'}}>
+                                        <button 
+                                            className="btn btn-secondary btn-sm"
+                                            onClick={() => window.QHopCalendar?.downloadICal(booking)}
+                                        >
+                                            Download iCal
+                                        </button>
+                                        <button 
+                                            className="btn btn-secondary btn-sm"
+                                            onClick={() => window.QHopCalendar?.openGoogleCalendar(booking)}
+                                        >
+                                            Google Calendar
+                                        </button>
+                                        <button 
+                                            className="btn btn-secondary btn-sm"
+                                            onClick={() => window.QHopTicket?.downloadTicket(booking)}
+                                        >
+                                            Download Ticket
+                                        </button>
+                                    </div>
+                                </div>
+                            </>
+                        ) : (
+                            <>
                         <div style={{marginBottom: '1rem'}}>
                             <strong>{t('estimatedTime', language)}:</strong> {order.estimatedTime} {t('minutes', language)}
                         </div>
                         <div style={{marginBottom: '1rem'}}>
                             <strong>Total:</strong> {formatPrice(order.total)}
                         </div>
+                            </>
+                        )}
                     </div>
                 )}
                 
                 <div style={{marginTop: '2rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', justifyContent: 'center'}}>
+                    {isBooking ? (
+                        <>
+                            <button className="btn btn-primary" onClick={() => setScreen('bookings')}>
+                                View Bookings
+                            </button>
+                            <button className="btn btn-secondary" onClick={() => setScreen('home')}>
+                                {t('backHome', language)}
+                            </button>
+                        </>
+                    ) : (
+                        <>
                     <button className="btn btn-primary" onClick={() => setScreen('tracking-' + order.id)}>
                         {t('trackOrder', language)}
                     </button>
                     <button className="btn btn-secondary" onClick={() => setScreen('home')}>
                         {t('backHome', language)}
                     </button>
+                        </>
+                    )}
                 </div>
             </div>
         </>
@@ -1596,7 +2267,7 @@ function CartDrawer({ cart, show, onClose, updateQuantity, removeFromCart, onChe
 // NEED TO REPLACE CheckoutScreen with this:
 function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, language }) {
     const [deliveryMethod, setDeliveryMethod] = useState('room');
-    const [paymentMethod, setPaymentMethod] = useState('room');
+    const [paymentMethod, setPaymentMethod] = useState('room'); // 'room' or 'advance'
     const [processing, setProcessing] = useState(false);
     const [tipAmount, setTipAmount] = useState(0);
     const [customTip, setCustomTip] = useState('');
@@ -1605,6 +2276,7 @@ function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, la
     const [orderType, setOrderType] = useState('now');
     const [scheduledDate, setScheduledDate] = useState('');
     const [scheduledTime, setScheduledTime] = useState('');
+    
   
     const tipSuggestions = [10, 15, 20, 25];
   
@@ -1662,6 +2334,18 @@ function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, la
         setProcessing(true);
         
         try {
+            // Process payment if paying in advance
+            if (paymentMethod === 'advance') {
+                try {
+                    await window.QHopPayment?.processGooglePay(finalTotal, 'USD', 'QHOP Order');
+                } catch (paymentError) {
+                    console.error('Payment error:', paymentError);
+                    alert(`Payment failed: ${paymentError.message || 'Please try again'}`);
+                    setProcessing(false);
+                    return;
+                }
+            }
+            
             await onPlaceOrder({
                 deliveryMethod,
                 paymentMethod,
@@ -1828,9 +2512,31 @@ function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, la
                         <span>Charge to Room {guest?.room}</span>
                     </label>
                     <label className="form-check">
-                        <input type="radio" checked={paymentMethod === 'card'} onChange={() => setPaymentMethod('card')} />
-                        <span>Pay by Card</span>
+                        <input type="radio" checked={paymentMethod === 'advance'} onChange={() => setPaymentMethod('advance')} />
+                        <span>Pay in Advance</span>
                     </label>
+                    
+                    {paymentMethod === 'advance' && (
+                        <div style={{marginTop: '1rem', padding: '1rem', background: '#f8f9fa', borderRadius: '8px', border: '1px solid var(--border)'}}>
+                            <h4 style={{marginBottom: '0.75rem', fontSize: '0.9rem', color: 'var(--text-light)'}}>Select Payment Method</h4>
+                            {window.QHopPayment?.googlePayAvailable && (
+                                <label className="form-check" style={{padding: '0.75rem', border: '2px solid var(--primary)', borderRadius: '8px', cursor: 'pointer', background: 'white'}}>
+                                    <input 
+                                        type="radio"
+                                        name="advancePayment"
+                                        checked={true}
+                                        readOnly
+                                    />
+                                    <span style={{marginLeft: '0.5rem', fontWeight: '600'}}>Google Pay</span>
+                                </label>
+                            )}
+                            {!window.QHopPayment?.googlePayAvailable && (
+                                <div style={{padding: '0.75rem', background: '#fff3cd', borderRadius: '8px', border: '1px solid #ffc107', fontSize: '0.85rem', color: '#666'}}>
+                                    Google Pay will be available for payment processing
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
                 
                 <button 
@@ -1854,7 +2560,11 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
     const [partySize, setPartySize] = useState(2);
     const [occasion, setOccasion] = useState('');
     const [specialRequests, setSpecialRequests] = useState('');
-
+    const [consentChecked, setConsentChecked] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState('free');
+    const [showPaymentOptions, setShowPaymentOptions] = useState(false);
+    const [processingPayment, setProcessingPayment] = useState(false);
+    
     useEffect(() => {
         fetchRestaurants();
     }, []);
@@ -1872,6 +2582,25 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
     }
   
     const handleReservation = async () => {
+      if (!consentChecked) {
+        alert('Please confirm that you have read and agree to the terms and conditions.');
+        return;
+      }
+      
+      // Process payment if paying in advance
+      if (paymentMethod === 'advance') {
+        setProcessingPayment(true);
+        try {
+          await window.QHopPayment?.processGooglePay(0, 'USD', `Restaurant Reservation: ${selectedRestaurant.name}`);
+        } catch (paymentError) {
+          console.error('Payment error:', paymentError);
+          alert(`Payment failed: ${paymentError.message || 'Please try again'}`);
+          setProcessingPayment(false);
+          return;
+        }
+        setProcessingPayment(false);
+      }
+      
       await onBookingComplete({
         type: 'restaurant',
         restaurant: selectedRestaurant,
@@ -1880,9 +2609,9 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
         partySize,
         occasion,
         specialRequests,
+        paymentMethod,
         total: 0 // No upfront payment for reservations
       });
-      setScreen('success');
     };
   
     if (selectedRestaurant && selectedDate) {
@@ -1913,7 +2642,7 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
               ))}
             </div>
             
-            {selectedTime && (
+            {selectedTime && !showPaymentOptions && (
               <>
                 <div className="form-group">
                   <label className="form-label">{t('occasion', language)} (Optional)</label>
@@ -1932,11 +2661,102 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
                     placeholder="Dietary restrictions, seating preferences..."
                     value={specialRequests}
                     onChange={(e) => setSpecialRequests(e.target.value)}
+                    rows={4}
                   />
                 </div>
                 
-                <button className="btn btn-primary btn-full" onClick={handleReservation}>
-                  {t('confirmReservation', language)}
+                {/* Consent Checkbox */}
+                <div className="card mb-3" style={{background: '#f8f9fa', border: '1px solid var(--border)'}}>
+                  <label className="form-check" style={{display: 'flex', alignItems: 'start', gap: '0.75rem', cursor: 'pointer'}}>
+                    <input 
+                      type="checkbox"
+                      checked={consentChecked}
+                      onChange={(e) => setConsentChecked(e.target.checked)}
+                      style={{marginTop: '0.25rem'}}
+                    />
+                    <div>
+                      <div style={{fontWeight: '600', marginBottom: '0.5rem'}}>Terms & Conditions</div>
+                      <div style={{fontSize: '0.85rem', color: 'var(--text-light)', lineHeight: 1.6}}>
+                        I confirm that I have read and understood the cancellation policy. Free cancellation up to 24 hours before reservation. 
+                        Cancellations within 24 hours may be subject to a fee.
+                      </div>
+                    </div>
+                  </label>
+                </div>
+                
+                <button className="btn btn-primary btn-full" disabled={!consentChecked} onClick={() => setShowPaymentOptions(true)}>
+                  Continue to Payment
+                </button>
+              </>
+            )}
+            
+            {/* Payment Options */}
+            {selectedTime && showPaymentOptions && (
+              <>
+                <div className="card mb-3">
+                  <h3 className="mb-2">Select Payment Method</h3>
+                  <div style={{display: 'flex', flexDirection: 'column', gap: '0.75rem'}}>
+                    <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'free' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                      <input 
+                        type="radio"
+                        name="paymentMethod"
+                        value="free"
+                        checked={paymentMethod === 'free'}
+                        onChange={(e) => setPaymentMethod(e.target.value)}
+                      />
+                      <div style={{marginLeft: '0.75rem'}}>
+                        <div style={{fontWeight: '600'}}>Pay on Site</div>
+                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>No payment required now. Pay at the restaurant.</div>
+                      </div>
+                    </label>
+                    <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'room' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                      <input 
+                        type="radio"
+                        name="paymentMethod"
+                        value="room"
+                        checked={paymentMethod === 'room'}
+                        onChange={(e) => setPaymentMethod(e.target.value)}
+                      />
+                      <div style={{marginLeft: '0.75rem'}}>
+                        <div style={{fontWeight: '600'}}>Charge to Room</div>
+                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>Add to your room bill (Room {guest?.room})</div>
+                      </div>
+                    </label>
+                    <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'advance' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                      <input 
+                        type="radio"
+                        name="paymentMethod"
+                        value="advance"
+                        checked={paymentMethod === 'advance'}
+                        onChange={(e) => setPaymentMethod(e.target.value)}
+                      />
+                      <div style={{marginLeft: '0.75rem'}}>
+                        <div style={{fontWeight: '600'}}>Pay in Advance</div>
+                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>Pay now with Google Pay</div>
+                      </div>
+                    </label>
+                    
+                    {paymentMethod === 'advance' && (
+                      <div style={{marginTop: '1rem', padding: '1rem', background: '#f8f9fa', borderRadius: '8px', border: '1px solid var(--border)'}}>
+                        {window.QHopPayment?.googlePayAvailable ? (
+                          <div style={{padding: '0.75rem', background: 'white', borderRadius: '8px', border: '2px solid var(--primary)', fontSize: '0.9rem', fontWeight: '600', textAlign: 'center'}}>
+                            Google Pay
+                          </div>
+                        ) : (
+                          <div style={{padding: '0.75rem', background: '#fff3cd', borderRadius: '8px', border: '1px solid #ffc107', fontSize: '0.85rem', color: '#666', textAlign: 'center'}}>
+                            Google Pay will be available for payment processing
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                
+                <button className="btn btn-primary btn-full" onClick={handleReservation} disabled={processingPayment}>
+                  {processingPayment ? 'Processing Payment...' : t('confirmReservation', language)}
+                </button>
+                <button className="btn btn-secondary btn-full mt-2" onClick={() => setShowPaymentOptions(false)}>
+                  Back
                 </button>
               </>
             )}
@@ -1955,14 +2775,39 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
             </div>
           </header>
           <div className="content">
-            <div className="restaurant-hero">
-              <div className="hero-image">{selectedRestaurant.image}</div>
-              <h2>{selectedRestaurant.name}</h2>
-              <p>{selectedRestaurant.description}</p>
-              <div className="restaurant-info">
-                <span>🍴 {selectedRestaurant.cuisine}</span>
-                <span>⏰ {selectedRestaurant.openingHours.start} - {selectedRestaurant.openingHours.end}</span>
-                {selectedRestaurant.dressCode && <span>👔 {selectedRestaurant.dressCode}</span>}
+            <div 
+              key={`restaurant-detail-${selectedRestaurant.id}`}
+              className="menu-hero-wrapper" 
+              style={{ backgroundImage: `url(bg.png)` }}
+            >
+              <div className="menu-hero-overlay"></div>
+              <div className="menu-hero-content" style={{ '--hero-accent': '#f59e0b' }}>
+                <div className="menu-hero-text">
+                  <div className="menu-hero-kicker">Reserve Your Table</div>
+                  <h2 className="menu-hero-title">{selectedRestaurant.name}</h2>
+                  <p className="menu-hero-subtitle">{selectedRestaurant.description || selectedRestaurant.cuisine}</p>
+                  <ul className="menu-hero-highlights">
+                    <li><span className="menu-hero-bullet" /><span>🍴 {selectedRestaurant.cuisine}</span></li>
+                    <li><span className="menu-hero-bullet" /><span>⏰ {selectedRestaurant.openingHours.start} - {selectedRestaurant.openingHours.end}</span></li>
+                    {selectedRestaurant.dressCode && <li><span className="menu-hero-bullet" /><span>👔 {selectedRestaurant.dressCode}</span></li>}
+                    {selectedRestaurant.capacity && <li><span className="menu-hero-bullet" /><span>👥 Capacity: {selectedRestaurant.capacity} guests</span></li>}
+                  </ul>
+                </div>
+                <div className="menu-hero-image">
+                  <img
+                    src="image/restaurant.png"
+                    alt={selectedRestaurant.name}
+                    loading="lazy"
+                    onError={(e) => {
+                      e.target.src = 'image/restaurant.png';
+                      e.target.onerror = () => {
+                        e.target.style.display = 'none';
+                        if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                      };
+                    }}
+                  />
+                  <div style={{display: 'none', fontSize: '4rem'}}>🍽️</div>
+                </div>
               </div>
             </div>
             
@@ -1997,6 +2842,15 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
               </div>
             </div>
             
+            {/* Cancellation Policy */}
+            <div className="card mb-3" style={{background: '#e7f3ff', border: '1px solid #2196F3'}}>
+              <h3 className="mb-2" style={{color: '#1976D2'}}>📋 Cancellation Policy</h3>
+              <p style={{fontSize: '0.9rem', color: '#1976D2', lineHeight: 1.6}}>
+                Free cancellation up to 24 hours before your reservation. Cancellations within 24 hours may be subject to a 50% charge. 
+                No-shows will be charged the full amount.
+              </p>
+            </div>
+            
             <button className="btn btn-primary btn-full" disabled={!selectedDate}>
               {t('seeAvailability', language)}
             </button>
@@ -2004,6 +2858,8 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
         </>
       );
     }
+  
+    const blurredBgImage = 'bg.png';
   
     return (
       <>
@@ -2014,15 +2870,69 @@ function RestaurantScreen({ setScreen, guest, onBookingComplete, language }) {
           </div>
         </header>
         <div className="content">
-          <div className="grid">
+          <div 
+            key="restaurant-hero"
+            className="menu-hero-wrapper" 
+            style={{ backgroundImage: `url(${blurredBgImage})` }}
+          >
+            <div className="menu-hero-overlay"></div>
+            <div className="menu-hero-content" style={{ '--hero-accent': '#f59e0b' }}>
+              <div className="menu-hero-text">
+                <div className="menu-hero-kicker">Fine Dining</div>
+                <h2 className="menu-hero-title">Restaurant Reservations</h2>
+                <p className="menu-hero-subtitle">Experience culinary excellence at our award-winning restaurants. Reserve your table for an unforgettable dining experience.</p>
+                <ul className="menu-hero-highlights">
+                  <li><span className="menu-hero-bullet" /><span>Curated menus by world-renowned chefs</span></li>
+                  <li><span className="menu-hero-bullet" /><span>Private dining rooms & special occasions</span></li>
+                  <li><span className="menu-hero-bullet" /><span>Wine pairings & sommelier service</span></li>
+                </ul>
+              </div>
+              <div className="menu-hero-image">
+                <img
+                  src="image/restaurant.png"
+                  alt="Restaurant"
+                  loading="lazy"
+                  onError={(e) => {
+                    e.target.src = 'image/restaurant.png';
+                    e.target.onerror = () => {
+                      e.target.style.display = 'none';
+                      if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                    };
+                  }}
+                />
+                <div style={{display: 'none', fontSize: '4rem'}}>🍽️</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="service-grid">
             {restaurants.map(restaurant => (
-              <div key={restaurant.id} className="card" onClick={() => setSelectedRestaurant(restaurant)}>
-                <div className="card-icon">{restaurant.image}</div>
-                <div className="card-title">{restaurant.name}</div>
-                <p className="card-description">{restaurant.cuisine}</p>
-                <p className="card-description" style={{fontSize: '0.8rem'}}>
-                  {restaurant.openingHours.start} - {restaurant.openingHours.end}
-                </p>
+              <div key={restaurant.id} className="service-card" onClick={() => setSelectedRestaurant(restaurant)}>
+                <div className="service-card-image">
+                  <img 
+                    src="image/restaurant.png" 
+                    alt={restaurant.name}
+                    onError={(e) => { 
+                      e.target.src = 'image/restaurant.png';
+                      e.target.onerror = () => {
+                        e.target.style.display = 'none';
+                        if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                      };
+                    }}
+                  />
+                  <div className="service-card-icon-fallback" style={{display: 'none'}}>
+                    🍽️
+                  </div>
+                </div>
+                <div className="service-card-content">
+                  <h3 className="service-card-title">{restaurant.name}</h3>
+                  <p className="service-card-description">{restaurant.cuisine}</p>
+                  <div className="service-card-meta">
+                    <span>⏰ {restaurant.openingHours.start} - {restaurant.openingHours.end}</span>
+                    {restaurant.capacity && <span>👥 Up to {restaurant.capacity} guests</span>}
+                  </div>
+                </div>
+                <div className="service-card-arrow">→</div>
               </div>
             ))}
           </div>
@@ -2038,6 +2948,17 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
     const [selectedDate, setSelectedDate] = useState('');
     const [selectedTime, setSelectedTime] = useState('');
     const [availability, setAvailability] = useState([]);
+    const [therapists, setTherapists] = useState([]);
+    const [selectedTherapist, setSelectedTherapist] = useState('');
+    const [notes, setNotes] = useState('');
+    const [consentChecked, setConsentChecked] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState('free'); // 'free', 'deposit', 'full', 'room', 'card', 'apple', 'google'
+    const [showPaymentOptions, setShowPaymentOptions] = useState(false);
+    const [processingPayment, setProcessingPayment] = useState(false);
+    const [selectedPaymentType, setSelectedPaymentType] = useState('deposit'); // 'deposit' or 'full'
+    const [selectedPaymentProvider, setSelectedPaymentProvider] = useState('google'); // 'google'
+    const [upsells, setUpsells] = useState([]);
+    const [selectedUpsells, setSelectedUpsells] = useState([]);
 
     useEffect(() => {
         fetchServices();
@@ -2047,6 +2968,21 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
         try {
             const response = await APIService.get('/api/spa/services');
             setServices(response || []);
+            
+            // Fetch therapists
+            try {
+                const therapistsRes = await APIService.get('/api/spa/therapists');
+                setTherapists(therapistsRes || []);
+            } catch (e) {
+                console.error('Failed to fetch therapists:', e);
+            }
+            
+            // Set default upsells
+            setUpsells([
+                { id: 'upsell1', name: 'Aromatherapy Enhancement', price: 15, description: 'Add essential oils to your treatment' },
+                { id: 'upsell2', name: 'Hot Stone Therapy', price: 25, description: 'Add hot stone therapy for deeper relaxation' },
+                { id: 'upsell3', name: 'Scalp Massage', price: 10, description: 'Extend treatment with scalp massage' }
+            ]);
         } catch (error) {
             console.error('Failed to fetch spa services:', error);
             setServices([]);
@@ -2060,11 +2996,26 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
             fetchAvailability();
         }
     }, [selectedService, selectedDate]);
+    
+    // Initialize Stripe card element when card payment is selected
+    useEffect(() => {
+        // No longer needed - removed Stripe
+    }, []);
 
     async function fetchAvailability() {
         try {
             const response = await APIService.get(`/api/spa/availability/${selectedService.id}/${selectedDate}`);
             setAvailability(response?.slots || []);
+            
+            // Fetch available therapists for this service
+            try {
+                const serviceRes = await APIService.get(`/api/spa/services/${selectedService.id}`);
+                if (serviceRes?.availableTherapists) {
+                    setTherapists(serviceRes.availableTherapists);
+                }
+            } catch (e) {
+                console.error('Failed to fetch therapists:', e);
+            }
         } catch (error) {
             console.error('Failed to fetch availability:', error);
             setAvailability([]);
@@ -2072,13 +3023,323 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
     }
 
     async function handleBooking() {
-        await onBookingComplete({
+        if (!consentChecked) {
+            alert('Please confirm that you have read and agree to the terms and conditions.');
+            return;
+        }
+        
+        // Process payment if required
+        if (paymentMethod === 'deposit' || paymentMethod === 'full') {
+            setProcessingPayment(true);
+            try {
+                const amountToPay = paymentMethod === 'deposit' ? calculateTotal() * 0.5 : calculateTotal();
+                
+                if (selectedPaymentProvider === 'google') {
+                    await window.QHopPayment?.processGooglePay(amountToPay, 'USD', `Spa Booking: ${selectedService.name}`);
+                }
+            } catch (paymentError) {
+                console.error('Payment error:', paymentError);
+                alert(`Payment failed: ${paymentError.message || 'Please try again'}`);
+                setProcessingPayment(false);
+                return;
+            }
+            setProcessingPayment(false);
+        }
+        
+        const bookingData = {
+            type: 'spa',
             service: selectedService,
             date: selectedDate,
             time: selectedTime,
-            total: selectedService.price
+            therapistId: selectedTherapist,
+            therapist: therapists.find(t => t.id === selectedTherapist),
+            notes: notes,
+            paymentMethod: paymentMethod,
+            upsells: selectedUpsells,
+            total: calculateTotal(),
+            guest: guest
+        };
+        
+        const booking = await onBookingComplete(bookingData);
+        
+        // Save to storage
+        if (window.QHopStorage) {
+            window.QHopStorage.saveBooking({
+                ...bookingData,
+                id: booking.id,
+                status: 'confirmed',
+                createdAt: new Date().toISOString()
+            });
+        }
+        
+        // Navigation is handled by createBooking
+    }
+    
+    function calculateTotal() {
+        let total = selectedService.price;
+        selectedUpsells.forEach(upsellId => {
+            const upsell = upsells.find(u => u.id === upsellId);
+            if (upsell) total += upsell.price;
         });
-        setScreen('success');
+        return total;
+    }
+
+    if (selectedService && selectedDate && selectedTime && !showPaymentOptions) {
+        return (
+            <>
+                <header className="header">
+                    <div className="header-left">
+                        <button className="back-btn" onClick={() => { setSelectedTime(''); }}>←</button>
+                        <div className="logo">Complete Booking</div>
+                    </div>
+                </header>
+                <div className="content">
+                    <div className="card mb-3">
+                        <h3 className="mb-2">Booking Summary</h3>
+                        <div className="summary-row">
+                            <span>Service:</span>
+                            <span>{selectedService.name}</span>
+                        </div>
+                        <div className="summary-row">
+                            <span>Date:</span>
+                            <span>{new Date(selectedDate).toLocaleDateString()}</span>
+                        </div>
+                        <div className="summary-row">
+                            <span>Time:</span>
+                            <span>{selectedTime}</span>
+                        </div>
+                        <div className="summary-row">
+                            <span>Duration:</span>
+                            <span>{selectedService.duration} minutes</span>
+                        </div>
+                    </div>
+                    
+                    {/* Therapist Selection */}
+                    {therapists.length > 0 && (
+                        <div className="form-group">
+                            <label className="form-label">Select Therapist (Optional)</label>
+                            <select 
+                                className="form-input"
+                                value={selectedTherapist}
+                                onChange={(e) => setSelectedTherapist(e.target.value)}
+                            >
+                                <option value="">Any Available Therapist</option>
+                                {therapists.map(therapist => (
+                                    <option key={therapist.id} value={therapist.id}>
+                                        {therapist.name} {therapist.specialty ? `- ${therapist.specialty}` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+                    
+                    {/* Upsells */}
+                    {upsells.length > 0 && (
+                        <div className="card mb-3">
+                            <h3 className="mb-2">Add Enhancements</h3>
+                            {upsells.map(upsell => (
+                                <label key={upsell.id} className="form-check" style={{display: 'flex', alignItems: 'start', gap: '0.75rem', padding: '0.75rem', border: '1px solid var(--border)', borderRadius: '8px', marginBottom: '0.5rem', cursor: 'pointer'}}>
+                                    <input 
+                                        type="checkbox"
+                                        checked={selectedUpsells.includes(upsell.id)}
+                                        onChange={(e) => {
+                                            if (e.target.checked) {
+                                                setSelectedUpsells([...selectedUpsells, upsell.id]);
+                                            } else {
+                                                setSelectedUpsells(selectedUpsells.filter(id => id !== upsell.id));
+                                            }
+                                        }}
+                                    />
+                                    <div style={{flex: 1}}>
+                                        <div style={{fontWeight: '600'}}>{upsell.name}</div>
+                                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>{upsell.description}</div>
+                                        <div style={{fontWeight: '600', color: 'var(--primary)', marginTop: '0.25rem'}}>+{formatPrice(upsell.price)}</div>
+                                    </div>
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                    
+                    {/* Notes Field */}
+                    <div className="form-group">
+                        <label className="form-label">Special Notes or Medical Information (e.g., injuries, allergies)</label>
+                        <textarea 
+                            className="form-textarea"
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="Please inform us of any injuries, medical conditions, or special requests..."
+                            rows={4}
+                        />
+                    </div>
+                    
+                    {/* Consent Checkbox */}
+                    <div className="card mb-3" style={{background: '#f8f9fa', border: '1px solid var(--border)'}}>
+                        <label className="form-check" style={{display: 'flex', alignItems: 'start', gap: '0.75rem', cursor: 'pointer'}}>
+                            <input 
+                                type="checkbox"
+                                checked={consentChecked}
+                                onChange={(e) => setConsentChecked(e.target.checked)}
+                                style={{marginTop: '0.25rem'}}
+                            />
+                            <div>
+                                <div style={{fontWeight: '600', marginBottom: '0.5rem'}}>Terms & Conditions</div>
+                                <div style={{fontSize: '0.85rem', color: 'var(--text-light)', lineHeight: 1.6}}>
+                                    I confirm that I have read and understood the cancellation policy and agree to the terms and conditions. 
+                                    I understand that I may be asked about medical conditions or injuries before treatment.
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+                    
+                    {/* Total */}
+                    <div className="card mb-3" style={{background: 'linear-gradient(135deg, #ec4899 0%, #f472b6 100%)', color: 'white'}}>
+                        <div className="summary-row" style={{color: 'white'}}>
+                            <span style={{fontWeight: '600'}}>Total:</span>
+                            <span style={{fontSize: '1.25rem', fontWeight: '700'}}>{formatPrice(calculateTotal())}</span>
+                        </div>
+                    </div>
+                    
+                    <button 
+                        className="btn btn-primary btn-full" 
+                        disabled={!consentChecked}
+                        onClick={() => setShowPaymentOptions(true)}
+                    >
+                        Continue to Payment
+                    </button>
+                </div>
+            </>
+        );
+    }
+    
+    // Payment Options Screen
+    if (selectedService && selectedDate && selectedTime && showPaymentOptions) {
+        return (
+            <>
+                <header className="header">
+                    <div className="header-left">
+                        <button className="back-btn" onClick={() => setShowPaymentOptions(false)}>←</button>
+                        <div className="logo">Payment Options</div>
+                    </div>
+                </header>
+                <div className="content">
+                    <div className="card mb-3">
+                        <h3 className="mb-2">Select Payment Method</h3>
+                        
+                        <div style={{display: 'flex', flexDirection: 'column', gap: '0.75rem'}}>
+                            <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'free' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                                <input 
+                                    type="radio"
+                                    name="paymentMethod"
+                                    value="free"
+                                    checked={paymentMethod === 'free'}
+                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                />
+                                <div style={{marginLeft: '0.75rem'}}>
+                                    <div style={{fontWeight: '600'}}>Pay on Site</div>
+                                    <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>No payment required now. Pay at the spa reception.</div>
+                                </div>
+                            </label>
+                            
+                            <label className="form-check" style={{padding: '1rem', border: selectedPaymentType === 'deposit' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                                <input 
+                                    type="radio"
+                                    name="paymentType"
+                                    value="deposit"
+                                    checked={selectedPaymentType === 'deposit'}
+                                    onChange={() => {
+                                        setSelectedPaymentType('deposit');
+                                        setPaymentMethod('deposit');
+                                    }}
+                                />
+                                <div style={{marginLeft: '0.75rem'}}>
+                                    <div style={{fontWeight: '600'}}>Pay Deposit (50%)</div>
+                                    <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>Pay {formatPrice(calculateTotal() * 0.5)} now, rest on site</div>
+                                </div>
+                            </label>
+                            
+                            <label className="form-check" style={{padding: '1rem', border: selectedPaymentType === 'full' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                                <input 
+                                    type="radio"
+                                    name="paymentType"
+                                    value="full"
+                                    checked={selectedPaymentType === 'full'}
+                                    onChange={() => {
+                                        setSelectedPaymentType('full');
+                                        setPaymentMethod('full');
+                                    }}
+                                />
+                                <div style={{marginLeft: '0.75rem'}}>
+                                    <div style={{fontWeight: '600'}}>Pay in Full</div>
+                                    <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>Pay {formatPrice(calculateTotal())} now</div>
+                                </div>
+                            </label>
+                            
+                            {(paymentMethod === 'deposit' || paymentMethod === 'full') && (
+                                <div style={{marginTop: '1rem', padding: '1rem', background: '#f8f9fa', borderRadius: '8px', border: '1px solid var(--border)'}}>
+                                    <h4 style={{marginBottom: '0.75rem', fontSize: '0.9rem', color: 'var(--text-light)'}}>Select Payment Method</h4>
+                                    <div style={{display: 'flex', flexDirection: 'column', gap: '0.5rem'}}>
+                                        {window.QHopPayment?.googlePayAvailable && (
+                                            <label className="form-check" style={{padding: '0.75rem', border: selectedPaymentProvider === 'google' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '8px', cursor: 'pointer'}}>
+                                                <input 
+                                                    type="radio"
+                                                    name="paymentProvider"
+                                                    checked={selectedPaymentProvider === 'google'}
+                                                    onChange={() => setSelectedPaymentProvider('google')}
+                                                />
+                                                <span style={{marginLeft: '0.5rem'}}>Google Pay</span>
+                                            </label>
+                                        )}
+                                        {!window.QHopPayment?.googlePayAvailable && (
+                                            <div style={{padding: '0.75rem', background: '#fff3cd', borderRadius: '8px', border: '1px solid #ffc107', fontSize: '0.85rem', color: '#666', textAlign: 'center'}}>
+                                                Google Pay will be available for payment processing
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                            
+                            <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'room' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                                <input 
+                                    type="radio"
+                                    name="paymentMethod"
+                                    value="room"
+                                    checked={paymentMethod === 'room'}
+                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                />
+                                <div style={{marginLeft: '0.75rem'}}>
+                                    <div style={{fontWeight: '600'}}>Charge to Room</div>
+                                    <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>Add to your room bill (Room {guest?.room})</div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <div className="card mb-3">
+                        <div className="summary-row">
+                            <span>Total Amount:</span>
+                            <span style={{fontSize: '1.1rem', fontWeight: '600'}}>{formatPrice(calculateTotal())}</span>
+                        </div>
+                        {paymentMethod === 'deposit' && (
+                            <div className="summary-row" style={{color: 'var(--text-light)', fontSize: '0.9rem'}}>
+                                <span>Deposit (50%):</span>
+                                <span>{formatPrice(calculateTotal() * 0.5)}</span>
+                            </div>
+                        )}
+                    </div>
+                    
+                    <button 
+                        className="btn btn-primary btn-full" 
+                        onClick={handleBooking}
+                        disabled={processingPayment}
+                    >
+                        {processingPayment ? 'Processing Payment...' : 'Confirm Booking'}
+                    </button>
+                    <button className="btn btn-secondary btn-full mt-2" onClick={() => setShowPaymentOptions(false)}>
+                        Back
+                    </button>
+                </div>
+            </>
+        );
     }
 
     if (selectedService && selectedDate) {
@@ -2086,7 +3347,7 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
             <>
                 <header className="header">
                     <div className="header-left">
-                        <button className="back-btn" onClick={() => { setSelectedDate(''); setSelectedTime(''); }}>←</button>
+                        <button className="back-btn" onClick={() => { setSelectedDate(''); setSelectedTime(''); setShowPaymentOptions(false); }}>←</button>
                         <div className="logo">{t('selectTime', language)}</div>
                     </div>
                 </header>
@@ -2105,8 +3366,8 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
                             ))}
                         </div>
                     </div>
-                    <button className="btn btn-primary btn-full mt-3" disabled={!selectedTime} onClick={handleBooking}>
-                        {t('confirm', language)}
+                    <button className="btn btn-primary btn-full mt-3" disabled={!selectedTime} onClick={() => {}}>
+                        Continue
                     </button>
                 </div>
             </>
@@ -2114,6 +3375,7 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
     }
 
     if (selectedService) {
+        const blurredBgImage = 'image/spawellblur.png';
         return (
             <>
                 <header className="header">
@@ -2123,15 +3385,44 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
                     </div>
                 </header>
                 <div className="content">
-                    <div className="item-image" style={{fontSize: '5rem', textAlign: 'center', marginBottom: '1rem'}}>{selectedService.image}</div>
-                    <h2 style={{textAlign: 'center', marginBottom: '0.5rem'}}>{selectedService.name}</h2>
-                    <p style={{textAlign: 'center', color: 'var(--text-light)', marginBottom: '2rem'}}>
+                    <div 
+                        key={`spa-detail-${selectedService.id}`}
+                        className="menu-hero-wrapper" 
+                        style={{ backgroundImage: `url(${blurredBgImage})` }}
+                    >
+                        <div className="menu-hero-overlay"></div>
+                        <div className="menu-hero-content" style={{ '--hero-accent': '#ec4899' }}>
+                            <div className="menu-hero-text">
+                                <div className="menu-hero-kicker">Book Your Treatment</div>
+                                <h2 className="menu-hero-title">{selectedService.name}</h2>
+                                <p className="menu-hero-subtitle">
                         {selectedService.duration} {t('minutes', language)} • {formatPrice(selectedService.price)}
                     </p>
+                            </div>
+                            <div className="menu-hero-image">
+                                <img
+                                    src="image/spawellness.png"
+                                    alt={selectedService.name}
+                                    loading="lazy"
+                                    onError={(e) => {
+                                      e.target.src = 'image/spawellness.png';
+                                      e.target.onerror = () => {
+                                        e.target.style.display = 'none';
+                                        if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                      };
+                                    }}
+                                />
+                                <div style={{display: 'none', fontSize: '4rem'}}>💆</div>
+                            </div>
+                        </div>
+                    </div>
                     <div className="card mb-3">
                         <h3 className="mb-2">Description</h3>
                         <p>{selectedService.description}</p>
                     </div>
+                    
+                    {/* Benefits */}
+                    {selectedService.benefits && selectedService.benefits.length > 0 && (
                     <div className="card mb-3">
                         <h3 className="mb-2">Benefits</h3>
                         <ul style={{marginLeft: '1.5rem'}}>
@@ -2139,6 +3430,43 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
                                 <li key={index}>{benefit}</li>
                             ))}
                         </ul>
+                        </div>
+                    )}
+                    
+                    {/* Inclusions */}
+                    {selectedService.includes && selectedService.includes.length > 0 && (
+                        <div className="card mb-3">
+                            <h3 className="mb-2">What's Included</h3>
+                            <ul style={{marginLeft: '1.5rem'}}>
+                                {selectedService.includes.map((item, index) => (
+                                    <li key={index}>{item}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    
+                    {/* Contraindications */}
+                    {selectedService.contraindications && selectedService.contraindications.length > 0 && (
+                        <div className="card mb-3" style={{background: '#fff3cd', border: '1px solid #ffc107'}}>
+                            <h3 className="mb-2" style={{color: '#856404'}}>⚠️ Important Information</h3>
+                            <p style={{fontSize: '0.9rem', color: '#856404', marginBottom: '0.5rem'}}>This treatment may not be suitable if you have:</p>
+                            <ul style={{marginLeft: '1.5rem', color: '#856404'}}>
+                                {selectedService.contraindications.map((item, index) => (
+                                    <li key={index} style={{fontSize: '0.9rem'}}>{item}</li>
+                                ))}
+                            </ul>
+                            <p style={{fontSize: '0.85rem', color: '#856404', marginTop: '0.75rem', fontStyle: 'italic'}}>
+                                Please inform us of any medical conditions before booking.
+                            </p>
+                        </div>
+                    )}
+                    
+                    {/* Cancellation Policy */}
+                    <div className="card mb-3" style={{background: '#e7f3ff', border: '1px solid #2196F3'}}>
+                        <h3 className="mb-2" style={{color: '#1976D2'}}>📋 Cancellation Policy</h3>
+                        <p style={{fontSize: '0.9rem', color: '#1976D2', lineHeight: 1.6}}>
+                            {selectedService.cancellationPolicy || 'Free cancellation up to 24 hours before your appointment. Cancellations within 24 hours may be subject to a 50% charge. No-shows will be charged the full amount.'}
+                        </p>
                     </div>
                     <div className="form-group">
                         <label className="form-label">{t('selectDate', language)}</label>
@@ -2162,6 +3490,8 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
         return <window.QHopStartPage.LoadingScreen />;
     }
 
+    const blurredBgImage = 'image/spawellblur.png';
+
     return (
         <>
             <header className="header">
@@ -2171,19 +3501,69 @@ function SpaScreen({ setScreen, guest, onBookingComplete, language }) {
                 </div>
             </header>
             <div className="content">
-                <div style={{textAlign: 'center', marginBottom: '2rem'}}>
-                    <h2>Unwind and Relax</h2>
-                    <p style={{color: 'var(--text-light)'}}>Open daily: 9:00 AM - 8:00 PM</p>
+                <div 
+                    key="spa-hero"
+                    className="menu-hero-wrapper" 
+                    style={{ backgroundImage: `url(${blurredBgImage})` }}
+                >
+                    <div className="menu-hero-overlay"></div>
+                    <div className="menu-hero-content" style={{ '--hero-accent': '#ec4899' }}>
+                        <div className="menu-hero-text">
+                            <div className="menu-hero-kicker">Wellness & Relaxation</div>
+                            <h2 className="menu-hero-title">Spa & Wellness</h2>
+                            <p className="menu-hero-subtitle">Indulge in luxurious treatments designed to rejuvenate your mind, body, and spirit. Book your perfect escape.</p>
+                            <ul className="menu-hero-highlights">
+                                <li><span className="menu-hero-bullet" /><span>Signature massages & therapeutic treatments</span></li>
+                                <li><span className="menu-hero-bullet" /><span>Premium skincare & beauty services</span></li>
+                                <li><span className="menu-hero-bullet" /><span>Open daily: 9:00 AM - 8:00 PM</span></li>
+                            </ul>
                 </div>
-                <div className="grid">
+                        <div className="menu-hero-image">
+                            <img
+                                src="image/spawellness.png"
+                                alt="Spa & Wellness"
+                                loading="lazy"
+                                onError={(e) => {
+                                  e.target.src = 'image/spawellness.png';
+                                  e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                  };
+                                }}
+                            />
+                            <div style={{display: 'none', fontSize: '4rem'}}>💆</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="service-grid">
                     {services.map(service => (
-                        <div key={service.id} className="card" onClick={() => setSelectedService(service)}>
-                            <div className="card-icon">{service.image}</div>
-                            <div className="card-title">{service.name}</div>
-                            <p className="card-description">
-                                {service.duration} min • {formatPrice(service.price)}
-                            </p>
-                            <p className="card-description">{service.description}</p>
+                        <div key={service.id} className="service-card" onClick={() => setSelectedService(service)}>
+                            <div className="service-card-image">
+                                <img 
+                                    src="image/spawellness.png" 
+                                    alt={service.name}
+                                    onError={(e) => { 
+                                      e.target.src = 'image/spawellness.png';
+                                      e.target.onerror = () => {
+                                        e.target.style.display = 'none';
+                                        if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                      };
+                                    }}
+                                />
+                                <div className="service-card-icon-fallback" style={{display: 'none'}}>
+                                    💆
+                                </div>
+                            </div>
+                            <div className="service-card-content">
+                                <h3 className="service-card-title">{service.name}</h3>
+                                <p className="service-card-description">{service.description}</p>
+                                <div className="service-card-meta">
+                                    <span>⏱️ {service.duration} min</span>
+                                    <span>💰 {formatPrice(service.price)}</span>
+                                </div>
+                            </div>
+                            <div className="service-card-arrow">→</div>
                         </div>
                     ))}
                 </div>
@@ -2199,6 +3579,11 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
     const [selectedDate, setSelectedDate] = useState('');
     const [selectedTime, setSelectedTime] = useState('');
     const [availability, setAvailability] = useState([]);
+    const [notes, setNotes] = useState('');
+    const [consentChecked, setConsentChecked] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState('free');
+    const [showPaymentOptions, setShowPaymentOptions] = useState(false);
+    const [processingPayment, setProcessingPayment] = useState(false);
 
     useEffect(() => {
         fetchClasses();
@@ -2222,19 +3607,34 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
         }
     }, [selectedService, selectedDate]);
     async function handleBooking() {
+        if (!consentChecked) {
+            alert('Please confirm that you have read and agree to the terms and conditions.');
+            return;
+        }
+        
+        // Process payment if paying in advance
+        if (paymentMethod === 'advance') {
+            setProcessingPayment(true);
+            try {
+                await window.QHopPayment?.processGooglePay(selectedService.price, 'USD', `Gym Booking: ${selectedService.name}`);
+            } catch (paymentError) {
+                console.error('Payment error:', paymentError);
+                alert(`Payment failed: ${paymentError.message || 'Please try again'}`);
+                setProcessingPayment(false);
+                return;
+            }
+            setProcessingPayment(false);
+        }
+        
         await onBookingComplete({
+            type: 'gym',
             service: selectedService,
             date: selectedDate,
             time: selectedTime,
+            notes: notes,
+            paymentMethod: paymentMethod,
             total: selectedService.price
         });
-        
-        window.QHopUtils.showNotification(
-            'Booking Confirmed',
-            `${selectedService.name} on ${selectedDate} at ${selectedTime}`
-        );
-        
-        setScreen('success');
     }
 
     if (selectedService && selectedDate) {
@@ -2261,15 +3661,121 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
                             ))}
                         </div>
                     </div>
-                    <button className="btn btn-primary btn-full mt-3" disabled={!selectedTime} onClick={handleBooking}>
-                        {t('confirm', language)} - {formatPrice(selectedService.price)}
+                    {selectedTime && !showPaymentOptions && (
+                        <>
+                            <div className="form-group">
+                                <label className="form-label">Special Notes (e.g., fitness level, injuries, preferences)</label>
+                                <textarea 
+                                    className="form-textarea"
+                                    value={notes}
+                                    onChange={(e) => setNotes(e.target.value)}
+                                    placeholder="Please inform us of any injuries, fitness level, or special requests..."
+                                    rows={4}
+                                />
+                            </div>
+                            
+                            {/* Consent Checkbox */}
+                            <div className="card mb-3" style={{background: '#f8f9fa', border: '1px solid var(--border)'}}>
+                                <label className="form-check" style={{display: 'flex', alignItems: 'start', gap: '0.75rem', cursor: 'pointer'}}>
+                                    <input 
+                                        type="checkbox"
+                                        checked={consentChecked}
+                                        onChange={(e) => setConsentChecked(e.target.checked)}
+                                        style={{marginTop: '0.25rem'}}
+                                    />
+                                    <div>
+                                        <div style={{fontWeight: '600', marginBottom: '0.5rem'}}>Terms & Conditions</div>
+                                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)', lineHeight: 1.6}}>
+                                            I confirm that I have read and understood the cancellation policy and agree to the terms and conditions. 
+                                            I understand that I may be asked about fitness level or injuries before the class.
+                                        </div>
+                                    </div>
+                                </label>
+                            </div>
+                            
+                            <button className="btn btn-primary btn-full" disabled={!consentChecked} onClick={() => setShowPaymentOptions(true)}>
+                                Continue to Payment - {formatPrice(selectedService.price)}
                     </button>
+                        </>
+                    )}
+                    
+                    {/* Payment Options */}
+                    {selectedTime && showPaymentOptions && (
+                        <>
+                            <div className="card mb-3">
+                                <h3 className="mb-2">Select Payment Method</h3>
+                                <div style={{display: 'flex', flexDirection: 'column', gap: '0.75rem'}}>
+                                    <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'free' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                                        <input 
+                                            type="radio"
+                                            name="paymentMethod"
+                                            value="free"
+                                            checked={paymentMethod === 'free'}
+                                            onChange={(e) => setPaymentMethod(e.target.value)}
+                                        />
+                                        <div style={{marginLeft: '0.75rem'}}>
+                                            <div style={{fontWeight: '600'}}>Pay on Site</div>
+                                            <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>No payment required now. Pay at the gym reception.</div>
+                                        </div>
+                                    </label>
+                                    <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'room' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                                        <input 
+                                            type="radio"
+                                            name="paymentMethod"
+                                            value="room"
+                                            checked={paymentMethod === 'room'}
+                                            onChange={(e) => setPaymentMethod(e.target.value)}
+                                        />
+                                        <div style={{marginLeft: '0.75rem'}}>
+                                            <div style={{fontWeight: '600'}}>Charge to Room</div>
+                                            <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>Add to your room bill (Room {guest?.room})</div>
+                                        </div>
+                                    </label>
+                                    <label className="form-check" style={{padding: '1rem', border: paymentMethod === 'advance' ? '2px solid var(--primary)' : '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer'}}>
+                                        <input 
+                                            type="radio"
+                                            name="paymentMethod"
+                                            value="advance"
+                                            checked={paymentMethod === 'advance'}
+                                            onChange={(e) => setPaymentMethod(e.target.value)}
+                                        />
+                                        <div style={{marginLeft: '0.75rem'}}>
+                                            <div style={{fontWeight: '600'}}>Pay in Advance</div>
+                                            <div style={{fontSize: '0.85rem', color: 'var(--text-light)'}}>Pay now with Google Pay</div>
+                                        </div>
+                                    </label>
+                                    
+                                    {paymentMethod === 'advance' && (
+                                        <div style={{marginTop: '1rem', padding: '1rem', background: '#f8f9fa', borderRadius: '8px', border: '1px solid var(--border)'}}>
+                                            {window.QHopPayment?.googlePayAvailable ? (
+                                                <div style={{padding: '0.75rem', background: 'white', borderRadius: '8px', border: '2px solid var(--primary)', fontSize: '0.9rem', fontWeight: '600', textAlign: 'center'}}>
+                                                    Google Pay
+                                                </div>
+                                            ) : (
+                                                <div style={{padding: '0.75rem', background: '#fff3cd', borderRadius: '8px', border: '1px solid #ffc107', fontSize: '0.85rem', color: '#666', textAlign: 'center'}}>
+                                                    Google Pay will be available for payment processing
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                            
+                            <button className="btn btn-primary btn-full" onClick={handleBooking} disabled={processingPayment}>
+                                {processingPayment ? 'Processing Payment...' : `${t('confirm', language)} - ${formatPrice(selectedService.price)}`}
+                            </button>
+                            <button className="btn btn-secondary btn-full mt-2" onClick={() => setShowPaymentOptions(false)}>
+                                Back
+                            </button>
+                        </>
+                    )}
                 </div>
             </>
         );
     }
 
     if (selectedService) {
+        const blurredBgImage = 'bg.png';
         return (
             <>
                 <header className="header">
@@ -2279,11 +3785,38 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
                     </div>
                 </header>
                 <div className="content">
-                    <div className="item-image" style={{fontSize: '5rem', textAlign: 'center', marginBottom: '1rem'}}>{selectedService.image}</div>
-                    <h2 style={{textAlign: 'center', marginBottom: '0.5rem'}}>{selectedService.name}</h2>
-                    <p style={{textAlign: 'center', color: 'var(--text-light)', marginBottom: '2rem'}}>
+                    <div 
+                        key={`gym-detail-${selectedService.id}`}
+                        className="menu-hero-wrapper" 
+                        style={{ backgroundImage: `url(${blurredBgImage})` }}
+                    >
+                        <div className="menu-hero-overlay"></div>
+                        <div className="menu-hero-content" style={{ '--hero-accent': '#0ea5e9' }}>
+                            <div className="menu-hero-text">
+                                <div className="menu-hero-kicker">Book Your Class</div>
+                                <h2 className="menu-hero-title">{selectedService.name}</h2>
+                                <p className="menu-hero-subtitle">
                         {selectedService.duration} {t('minutes', language)} • {formatPrice(selectedService.price)}
-                    </p>
+                                    {selectedService.instructor && ` • with ${selectedService.instructor}`}
+                                </p>
+                            </div>
+                            <div className="menu-hero-image">
+                            <img
+                                src="image/gym.png"
+                                alt={selectedService.name}
+                                loading="lazy"
+                                onError={(e) => {
+                                  e.target.src = 'image/gym.png';
+                                  e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                  };
+                                }}
+                            />
+                            <div style={{display: 'none', fontSize: '4rem'}}>💪</div>
+                            </div>
+                        </div>
+                    </div>
                     <div className="card mb-3">
                         <h3 className="mb-2">Description</h3>
                         <p>{selectedService.description}</p>
@@ -2291,6 +3824,15 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
                             <span><strong>Instructor:</strong> {selectedService.instructor}</span>
                             <span><strong>Capacity:</strong> {selectedService.capacity} spots</span>
                         </div>
+                    </div>
+                    
+                    {/* Cancellation Policy */}
+                    <div className="card mb-3" style={{background: '#e7f3ff', border: '1px solid #2196F3'}}>
+                        <h3 className="mb-2" style={{color: '#1976D2'}}>📋 Cancellation Policy</h3>
+                        <p style={{fontSize: '0.9rem', color: '#1976D2', lineHeight: 1.6}}>
+                            Free cancellation up to 24 hours before your class. Cancellations within 24 hours may be subject to a 50% charge. 
+                            No-shows will be charged the full amount.
+                        </p>
                     </div>
                     <div className="form-group">
                         <label className="form-label">{t('selectDate', language)}</label>
@@ -2314,6 +3856,8 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
         return <window.QHopStartPage.LoadingScreen />;
     }
 
+    const blurredBgImage = 'bg.png';
+
     return (
         <>
             <header className="header">
@@ -2323,21 +3867,70 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
                 </div>
             </header>
             <div className="content">
-                <div style={{textAlign: 'center', marginBottom: '2rem'}}>
-                    <h2>Fitness & Wellness</h2>
-                    <p style={{color: 'var(--text-light)'}}>Open daily: 6:00 AM - 10:00 PM</p>
+                <div 
+                    key="gym-hero"
+                    className="menu-hero-wrapper" 
+                    style={{ backgroundImage: `url(${blurredBgImage})` }}
+                >
+                    <div className="menu-hero-overlay"></div>
+                    <div className="menu-hero-content" style={{ '--hero-accent': '#0ea5e9' }}>
+                        <div className="menu-hero-text">
+                            <div className="menu-hero-kicker">Fitness & Wellness</div>
+                            <h2 className="menu-hero-title">Gym & Classes</h2>
+                            <p className="menu-hero-subtitle">Elevate your fitness journey with expert-led classes and state-of-the-art facilities. Book your session today.</p>
+                            <ul className="menu-hero-highlights">
+                                <li><span className="menu-hero-bullet" /><span>Expert instructors & personalized training</span></li>
+                                <li><span className="menu-hero-bullet" /><span>State-of-the-art equipment & facilities</span></li>
+                                <li><span className="menu-hero-bullet" /><span>Open daily: 6:00 AM - 10:00 PM</span></li>
+                            </ul>
                 </div>
-                <div className="grid">
+                        <div className="menu-hero-image">
+                            <img
+                                src="image/gym.png"
+                                alt="Gym & Fitness"
+                                loading="lazy"
+                                onError={(e) => {
+                                  e.target.src = 'image/gym.png';
+                                  e.target.onerror = () => {
+                                    e.target.style.display = 'none';
+                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                  };
+                                }}
+                            />
+                            <div style={{display: 'none', fontSize: '4rem'}}>💪</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="service-grid">
                     {services.map(service => (
-                        <div key={service.id} className="card" onClick={() => setSelectedService(service)}>
-                            <div className="card-icon">{service.image}</div>
-                            <div className="card-title">{service.name}</div>
-                            <p className="card-description">
-                                {service.duration} min • {formatPrice(service.price)}
-                            </p>
-                            <p className="card-description" style={{fontSize: '0.8rem', color: 'var(--text-lighter)'}}>
-                                with {service.instructor}
-                            </p>
+                        <div key={service.id} className="service-card" onClick={() => setSelectedService(service)}>
+                            <div className="service-card-image">
+                                <img 
+                                    src="image/gym.png" 
+                                    alt={service.name}
+                                    onError={(e) => { 
+                                      e.target.src = 'image/gym.png';
+                                      e.target.onerror = () => {
+                                        e.target.style.display = 'none';
+                                        if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                      };
+                                    }}
+                                />
+                                <div className="service-card-icon-fallback" style={{display: 'none'}}>
+                                    💪
+                                </div>
+                            </div>
+                            <div className="service-card-content">
+                                <h3 className="service-card-title">{service.name}</h3>
+                                <p className="service-card-description">{service.description}</p>
+                                <div className="service-card-meta">
+                                    <span>⏱️ {service.duration} min</span>
+                                    <span>💰 {formatPrice(service.price)}</span>
+                                    {service.instructor && <span>👤 {service.instructor}</span>}
+                                </div>
+                            </div>
+                            <div className="service-card-arrow">→</div>
                         </div>
                     ))}
                 </div>
@@ -2345,18 +3938,23 @@ function GymScreen({ setScreen, guest, onBookingComplete, language }) {
         </>
     );
 }
-function OrdersScreen({ setScreen, orders, language }) {
+function OrdersScreen({ setScreen, orders, language, guest, onCancelOrder }) {
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [timeRemaining, setTimeRemaining] = useState({});
+    const [showSupportChat, setShowSupportChat] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
+    const { appSettings } = window.QHopConfig;
 
     // Update countdown timers for all active orders
     useEffect(() => {
         const interval = setInterval(() => {
             const newTimeRemaining = {};
             orders.forEach(order => {
-                if (order.status !== 'delivered' && order.status !== 'cancelled') {
-                    const elapsed = Date.now() - order.createdAt;
-                    const remaining = Math.max(0, (order.estimatedTime * 60000) - elapsed);
+                if (order.status !== 'delivered' && order.status !== 'cancelled' && order.createdAt && order.estimatedTime) {
+                    const createdAt = typeof order.createdAt === 'number' ? order.createdAt : new Date(order.createdAt).getTime();
+                    const elapsed = Date.now() - createdAt;
+                    const estimatedMs = (order.estimatedTime || 30) * 60000;
+                    const remaining = Math.max(0, estimatedMs - elapsed);
                     newTimeRemaining[order.id] = Math.floor(remaining / 1000);
                 }
             });
@@ -2386,9 +3984,11 @@ function OrdersScreen({ setScreen, orders, language }) {
     }
 
     function formatTime(timestamp) {
+        if (!timestamp) return '';
         return new Date(timestamp).toLocaleTimeString('en-US', { 
             hour: '2-digit', 
-            minute: '2-digit' 
+            minute: '2-digit',
+            hour12: false
         });
     }
 
@@ -2398,95 +3998,59 @@ function OrdersScreen({ setScreen, orders, language }) {
         return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
     }
 
+    // Calculate estimated delivery time for an order
+    const getEstimatedDeliveryTime = (order) => {
+        if (!order || order.status === 'delivered' || order.status === 'cancelled') return null;
+        const estimatedMinutes = order.estimatedTime || 25;
+        const deliveryTime = new Date(order.createdAt);
+        deliveryTime.setMinutes(deliveryTime.getMinutes() + estimatedMinutes);
+        return deliveryTime;
+    };
+
+    const handleCancelOrderClick = async (order) => {
+        if (!confirm('Are you sure you want to cancel this order?')) return;
+        
+        setCancelling(true);
+        try {
+            const response = await fetch(`/api/orders/${order.id}`, {
+                method: 'DELETE'
+            });
+            
+            if (response.ok) {
+                window.QHopUtils.showNotification('Order Cancelled', 'Your order has been cancelled successfully');
+                if (onCancelOrder) {
+                    onCancelOrder(order.id);
+                }
+                setSelectedOrder(null);
+            } else {
+                throw new Error('Failed to cancel order');
+            }
+        } catch (error) {
+            console.error('Cancel order error:', error);
+            alert('Failed to cancel order. Please try again or contact support.');
+        } finally {
+            setCancelling(false);
+        }
+    };
+
     if (selectedOrder) {
+        // Use the improved OrderTrackingScreen component
         return (
-            <>
-                <header className="header">
-                    <div className="header-left">
-                        <button className="back-btn" onClick={() => setSelectedOrder(null)}>←</button>
-                        <div className="logo">Order Tracking</div>
-                    </div>
-                </header>
-                
-                <div className="order-tracking">
-                    {/* ETA Countdown */}
-                    {selectedOrder.status !== 'delivered' && selectedOrder.status !== 'cancelled' && (
-                        <div className="eta-countdown">
-                            <div className="eta-time">
-                                {formatCountdown(timeRemaining[selectedOrder.id] || 0)}
-                            </div>
-                            <div className="eta-label">Estimated Time Remaining</div>
-                        </div>
-                    )}
-
-                    {/* Status Timeline */}
-                    <div className="status-timeline">
-                        {orderStatusFlow.map((step, idx) => (
-                            <div key={step.status} className={`timeline-step ${getStepStatus(selectedOrder, step.status)}`}>
-                                <div className="step-icon">{step.icon}</div>
-                                <div className="step-label">{step.label}</div>
-                                {selectedOrder.statusTimestamps?.[step.status] && (
-                                    <div className="step-time">{formatTime(selectedOrder.statusTimestamps[step.status])}</div>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                    
-                    {/* Order Details */}
-                    <div className="card mt-3">
-                        <h3>Order Details</h3>
-                        <div className="summary-row">
-                            <span>Order ID:</span>
-                            <span>{selectedOrder.id}</span>
-                        </div>
-                        <div className="summary-row">
-                            <span>Status:</span>
-                            <span className={`status-badge status-${selectedOrder.status}`}>
-                                {selectedOrder.status}
-                            </span>
-                        </div>
-                        <div className="summary-row">
-                            <span>Total:</span>
-                            <span>{formatPrice(selectedOrder.total)}</span>
-                        </div>
-                        <div className="summary-row">
-                            <span>Placed:</span>
-                            <span>{new Date(selectedOrder.createdAt).toLocaleString()}</span>
-                        </div>
-                        
-                        <div style={{marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border)'}}>
-                            <strong>Items:</strong>
-                            {selectedOrder.items.map((item, idx) => (
-                                <div key={idx} style={{marginTop: '0.5rem', fontSize: '0.9rem'}}>
-                                    {item.name} × {item.quantity}
-                                    {item.selectedAddOns && item.selectedAddOns.length > 0 && (
-                                        <div style={{color: 'var(--text-light)', fontSize: '0.8rem'}}>
-                                            + {item.selectedAddOns.map(a => a.name).join(', ')}
-                                        </div>
-                                    )}
-                                    {item.specialInstructions && (
-                                        <div style={{color: 'var(--text-light)', fontSize: '0.8rem', fontStyle: 'italic'}}>
-                                            Note: {item.specialInstructions}
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div style={{marginTop: '1.5rem', display: 'flex', gap: '0.75rem'}}>
-                        <button className="btn btn-secondary btn-full" onClick={() => setSelectedOrder(null)}>
-                            Back to Orders
-                        </button>
-                        {selectedOrder.status === 'pending' && (
-                            <button className="btn btn-danger btn-full">
-                                Cancel Order
-                            </button>
-                        )}
-                    </div>
-                </div>
-            </>
+            <OrderTrackingScreen 
+                order={selectedOrder}
+                orders={orders}
+                setScreen={(screen) => {
+                    if (screen === 'home' || screen === 'orders') {
+                        setSelectedOrder(null);
+                        if (screen === 'home') setScreen('home');
+                    } else {
+                        setScreen(screen);
+                    }
+                }}
+                language={language}
+                guest={guest}
+                onCancelOrder={handleCancelOrderClick}
+            />
         );
     }
 
@@ -2496,6 +4060,15 @@ function OrdersScreen({ setScreen, orders, language }) {
                 <div className="header-left">
                     <button className="back-btn" onClick={() => setScreen('home')}>←</button>
                     <div className="logo">{t('orders', language)}</div>
+                </div>
+                <div className="header-right">
+                    <button 
+                        className="icon-btn"
+                        onClick={() => setShowSupportChat(true)}
+                        title="Need Help?"
+                    >
+                        💬
+                    </button>
                 </div>
             </header>
             <div className="content">
@@ -2517,7 +4090,10 @@ function OrdersScreen({ setScreen, orders, language }) {
                                     <div>
                                         <div className="admin-item-id">{order.id}</div>
                                         <div className="admin-item-meta">
-                                            {new Date(order.createdAt).toLocaleString()}
+                                            {order.createdAt ? (typeof order.createdAt === 'number' 
+                                                ? new Date(order.createdAt).toLocaleString() 
+                                                : new Date(order.createdAt).toLocaleString()) 
+                                            : 'Recently'}
                                         </div>
                                         {order.status !== 'delivered' && order.status !== 'cancelled' && (
                                             <div className="admin-item-meta" style={{color: 'var(--primary)', fontWeight: '600'}}>
@@ -2591,18 +4167,21 @@ function OrdersScreen({ setScreen, orders, language }) {
                                     </button>
                                     <button 
     className="btn btn-sm btn-secondary" 
-    onClick={() => addToCalendar(order)}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            addToWallet(order);
+                                        }}
 >
-    📅 Add to Calendar
-</button>
-<button 
-    className="btn btn-sm btn-secondary" 
-    onClick={() => addToWallet(order)}
->
-    📲 Add to Wallet
+                                        Add to Wallet
 </button>
                                     {order.status === 'pending' && (
-                                        <button className="btn btn-sm btn-danger">
+<button 
+                                            className="btn btn-sm btn-danger"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleCancelOrderClick(order);
+                                            }}
+                                        >
                                             Cancel
                                         </button>
                                     )}
@@ -2612,6 +4191,15 @@ function OrdersScreen({ setScreen, orders, language }) {
                     </div>
                 )}
             </div>
+
+            {showSupportChat && (
+                <SupportChoiceModal 
+                    orders={orders}
+                    guest={guest}
+                    onClose={() => setShowSupportChat(false)}
+                    language={language}
+                />
+            )}
         </>
     );
 }
@@ -2639,7 +4227,10 @@ function BookingsScreen({ setScreen, bookings, language }) {
                     <div>
                         <div className="admin-item-id">{booking.id}</div>
                         <div className="admin-item-meta">
-                            {new Date(booking.createdAt).toLocaleString()}
+                            {booking.createdAt ? (typeof booking.createdAt === 'number' 
+                                ? new Date(booking.createdAt).toLocaleString() 
+                                : new Date(booking.createdAt).toLocaleString()) 
+                            : 'Recently'}
                         </div>
                     </div>
                     <span className={`status-badge status-${booking.status}`}>
@@ -2648,11 +4239,57 @@ function BookingsScreen({ setScreen, bookings, language }) {
                 </div>
                 <div className="admin-item-content">
                     <div style={{fontSize: '1rem', fontWeight: '600'}}>
-                        {booking.service.name}
+                        {booking.service?.name || booking.restaurant?.name || booking.type === 'restaurant' ? 'Restaurant Reservation' : 'Booking'}
                     </div>
                     <div style={{fontSize: '0.9rem', color: 'var(--text-light)'}}>
-                        {booking.date} at {booking.time} • {formatPrice(booking.total)}
+                        {booking.date} at {booking.time} • {formatPrice(booking.total || 0)}
+                        {booking.partySize && ` • Party of ${booking.partySize}`}
                     </div>
+                    {booking.therapist && (
+                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)', marginTop: '0.25rem'}}>
+                            Therapist: {booking.therapist?.name || booking.therapistId}
+                        </div>
+                    )}
+                    {booking.notes && (
+                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)', marginTop: '0.25rem', fontStyle: 'italic'}}>
+                            {booking.notes}
+                        </div>
+                    )}
+                </div>
+                <div className="admin-item-actions" style={{display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.75rem'}}>
+                    <button 
+                        className="btn btn-sm btn-secondary"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.QHopCalendar) {
+                                window.QHopCalendar.downloadICal(booking);
+                            }
+                        }}
+                    >
+                        Download iCal
+                    </button>
+                    <button 
+                        className="btn btn-sm btn-secondary"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.QHopCalendar) {
+                                window.QHopCalendar.openGoogleCalendar(booking);
+                            }
+                        }}
+                    >
+                        Google Calendar
+                    </button>
+                    <button 
+                        className="btn btn-sm btn-secondary"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.QHopTicket) {
+                                window.QHopTicket.downloadTicket(booking);
+                            }
+                        }}
+                    >
+                        Download Ticket
+                    </button>
                 </div>
             </div>
         ))}
@@ -2725,6 +4362,329 @@ function AssistanceScreen({ setScreen, guest, selectedZone, onRequest, language 
                 </button>
             </div>
         </>
+    );
+}
+
+// ====================
+// SUPPORT CHOICE MODAL
+// ====================
+function SupportChoiceModal({ orders, guest, onClose, language }) {
+    const { appSettings } = window.QHopConfig;
+    const [showChat, setShowChat] = useState(false);
+
+    if (showChat) {
+        return (
+            <SupportChat 
+                order={null}
+                orders={orders}
+                guest={guest}
+                onClose={onClose}
+                language={language}
+            />
+        );
+    }
+
+    return (
+        <div className="modal-overlay" onClick={onClose}>
+            <div className="modal" onClick={(e) => e.stopPropagation()} style={{maxWidth: '400px'}}>
+                <div className="modal-header">
+                    <h3 className="modal-title">Need Help?</h3>
+                    <button className="close-btn" onClick={onClose}>×</button>
+                </div>
+                <div className="modal-body" style={{padding: '2rem 1.5rem'}}>
+                    <p style={{textAlign: 'center', marginBottom: '1.5rem', color: 'var(--text-light)'}}>
+                        How would you like to contact support?
+                    </p>
+                    <div style={{display: 'flex', flexDirection: 'column', gap: '0.75rem'}}>
+                        <button 
+                            className="btn btn-primary btn-full"
+                            onClick={() => window.location.href = `tel:${appSettings.support.phone}`}
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.75rem',
+                                padding: '1rem',
+                                fontSize: '1rem'
+                            }}
+                        >
+                            <span style={{fontSize: '1.5rem'}}>📞</span>
+                            <div style={{textAlign: 'left', flex: 1}}>
+                                <div style={{fontWeight: '600'}}>Call Support</div>
+                                <div style={{fontSize: '0.85rem', opacity: 0.9}}>{appSettings.support.phoneDisplay}</div>
+                            </div>
+                        </button>
+                        <button 
+                            className="btn btn-secondary btn-full"
+                            onClick={() => setShowChat(true)}
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.75rem',
+                                padding: '1rem',
+                                fontSize: '1rem'
+                            }}
+                        >
+                            <span style={{fontSize: '1.5rem'}}>💬</span>
+                            <div style={{textAlign: 'left', flex: 1}}>
+                                <div style={{fontWeight: '600'}}>Chat Support</div>
+                                <div style={{fontSize: '0.85rem', opacity: 0.9}}>{appSettings.support.quickResponse}</div>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ====================
+// SUPPORT CHAT COMPONENT
+// ====================
+function SupportChat({ order, orders, guest, onClose, language }) {
+    const [selectedOrder, setSelectedOrder] = useState(order || null);
+    const [showOrderSelect, setShowOrderSelect] = useState(!order);
+    const [messages, setMessages] = useState([]);
+    const [inputMessage, setInputMessage] = useState('');
+    const { appSettings } = window.QHopConfig;
+    const { t, formatPrice } = window.QHopUtils;
+
+    useEffect(() => {
+        if (selectedOrder && !showOrderSelect) {
+            // Initial greeting message with order context
+            const greeting = {
+                id: Date.now(),
+                text: `Hello ${guest?.name || 'Guest'}! 👋 How can I help you with your order ${selectedOrder.id}?`,
+                sender: 'support',
+                timestamp: Date.now()
+            };
+            setMessages([greeting]);
+        } else if (!selectedOrder && !showOrderSelect) {
+            // General support greeting
+            const greeting = {
+                id: Date.now(),
+                text: `Hello ${guest?.name || 'Guest'}! 👋 How can I assist you today?`,
+                sender: 'support',
+                timestamp: Date.now()
+            };
+            setMessages([greeting]);
+        }
+    }, [selectedOrder, showOrderSelect]);
+
+    const handleOrderSelect = (order) => {
+        setSelectedOrder(order);
+        setShowOrderSelect(false);
+    };
+
+    const sendMessage = () => {
+        if (!inputMessage.trim()) return;
+
+        const userMessage = {
+            id: Date.now(),
+            text: inputMessage,
+            sender: 'user',
+            timestamp: Date.now()
+        };
+
+        setMessages(prev => [...prev, userMessage]);
+        const messageText = inputMessage;
+        setInputMessage('');
+
+        // Instant response - no delay, no typing indicator
+        const responses = [
+            "I understand your concern. Let me help you with that.",
+            "Thank you for reaching out. I'm looking into this for you.",
+            "I can definitely assist you with that. One moment please.",
+            "I've noted your request. Our team will address this shortly."
+        ];
+        
+        const supportMessage = {
+            id: Date.now() + 1,
+            text: responses[Math.floor(Math.random() * responses.length)],
+            sender: 'support',
+            timestamp: Date.now()
+        };
+        
+        // Add response immediately
+        setMessages(prev => [...prev, supportMessage]);
+    };
+
+    const handleKeyPress = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    };
+
+    // Order Selection Modal
+    if (showOrderSelect) {
+        return (
+            <div className="modal-overlay" onClick={onClose}>
+                <div className="modal support-order-select-modal" onClick={(e) => e.stopPropagation()} style={{maxWidth: '500px', borderRadius: '16px'}}>
+                    <div className="modal-header">
+                        <h3 className="modal-title">Select Order for Support</h3>
+                        <button className="close-btn" onClick={onClose}>×</button>
+                    </div>
+                    <div className="modal-body" style={{maxHeight: '60vh', overflowY: 'auto'}}>
+                        {orders && orders.length > 0 ? (
+                            <>
+                                <p style={{marginBottom: '1rem', color: 'var(--text-light)', fontSize: '0.9rem'}}>
+                                    Select an order to get support, or continue for general assistance.
+                                </p>
+                                <div style={{display: 'flex', flexDirection: 'column', gap: '0.75rem'}}>
+                                    {orders.map(orderItem => (
+                                        <div 
+                                            key={orderItem.id}
+                                            className="card"
+                                            onClick={() => handleOrderSelect(orderItem)}
+                                            style={{
+                                                cursor: 'pointer',
+                                                transition: 'all 0.2s ease',
+                                                borderRadius: '12px'
+                                            }}
+                                            onMouseEnter={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
+                                            onMouseLeave={(e) => e.currentTarget.style.transform = 'translateY(0)'}
+                                        >
+                                            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '0.5rem'}}>
+                                                <div>
+                                                    <strong>Order {orderItem.id}</strong>
+                                                    <div style={{fontSize: '0.85rem', color: 'var(--text-light)', marginTop: '0.25rem'}}>
+                                                        {new Date(orderItem.createdAt).toLocaleString()}
+                                                    </div>
+                                                </div>
+                                                <span className={`status-badge status-${orderItem.status}`}>
+                                                    {orderItem.status}
+                                                </span>
+                                            </div>
+                                            <div style={{fontSize: '0.9rem', marginTop: '0.5rem'}}>
+                                                {orderItem.items.slice(0, 2).map(item => `${item.name} × ${item.quantity}`).join(', ')}
+                                                {orderItem.items.length > 2 && ` +${orderItem.items.length - 2} more`}
+                                            </div>
+                                            <div style={{fontSize: '0.9rem', fontWeight: '600', marginTop: '0.5rem', color: 'var(--primary)'}}>
+                                                Total: {formatPrice(orderItem.total)}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <button 
+                                    className="btn btn-secondary btn-full mt-2"
+                                    onClick={() => {
+                                        setSelectedOrder(null);
+                                        setShowOrderSelect(false);
+                                    }}
+                                    style={{borderRadius: '12px'}}
+                                >
+                                    Continue without order (General Support)
+                                </button>
+                            </>
+                        ) : (
+                            <div className="empty-state">
+                                <div className="empty-icon">📋</div>
+                                <div className="empty-text">No orders found</div>
+                                <button 
+                                    className="btn btn-primary mt-2"
+                                    onClick={() => {
+                                        setSelectedOrder(null);
+                                        setShowOrderSelect(false);
+                                    }}
+                                    style={{borderRadius: '12px'}}
+                                >
+                                    Continue without order
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="modal-overlay" onClick={onClose}>
+            <div className="modal support-chat-modal" onClick={(e) => e.stopPropagation()} style={{maxWidth: '500px', height: '600px', display: 'flex', flexDirection: 'column', borderRadius: '16px'}}>
+                <div className="modal-header" style={{borderBottom: '1px solid var(--border)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
+                    <div style={{display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1}}>
+                        <div style={{width: '40px', height: '40px', borderRadius: '50%', background: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '1.2rem'}}>
+                            💬
+                        </div>
+                        <div style={{flex: 1}}>
+                            <h3 className="modal-title" style={{margin: 0, fontSize: '1rem'}}>Support Chat</h3>
+                            <p style={{margin: 0, fontSize: '0.75rem', color: 'var(--text-light)'}}>
+                                {selectedOrder ? `Order ${selectedOrder.id}` : 'General Support'} • {appSettings.support.quickResponse}
+                            </p>
+                        </div>
+                    </div>
+                    <div style={{display: 'flex', gap: '0.5rem', alignItems: 'center'}}>
+                        <button 
+                            className="icon-btn"
+                            onClick={() => window.location.href = `tel:${appSettings.support.phone}`}
+                            title="Call Support"
+                            style={{
+                                width: '36px',
+                                height: '36px',
+                                borderRadius: '8px',
+                                border: '1px solid var(--border)',
+                                background: 'white',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '1.2rem',
+                                cursor: 'pointer'
+                            }}
+                        >
+                            📞
+                        </button>
+                        <button className="close-btn" onClick={onClose}>×</button>
+                    </div>
+                </div>
+                
+                <div className="support-chat-messages" style={{flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem'}}>
+                    {messages.map(msg => (
+                        <div 
+                            key={msg.id} 
+                            style={{
+                                display: 'flex',
+                                justifyContent: msg.sender === 'user' ? 'flex-end' : 'flex-start',
+                                animation: 'fadeIn 0.2s ease'
+                            }}
+                        >
+                            <div style={{
+                                maxWidth: '75%',
+                                padding: '0.75rem 1rem',
+                                borderRadius: '12px',
+                                background: msg.sender === 'user' ? 'var(--primary)' : 'var(--surface)',
+                                color: msg.sender === 'user' ? 'white' : 'var(--text-dark)',
+                                fontSize: '0.9rem',
+                                lineHeight: 1.5
+                            }}>
+                                {msg.text}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+                
+                <div style={{padding: '1rem', borderTop: '1px solid var(--border)', display: 'flex', gap: '0.5rem', borderRadius: '0 0 16px 16px'}}>
+                    <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Type your message..."
+                        value={inputMessage}
+                        onChange={(e) => setInputMessage(e.target.value)}
+                        onKeyPress={handleKeyPress}
+                        style={{flex: 1, borderRadius: '12px'}}
+                    />
+                    <button 
+                        className="btn btn-primary"
+                        onClick={sendMessage}
+                        disabled={!inputMessage.trim()}
+                        style={{borderRadius: '12px'}}
+                    >
+                        Send
+                    </button>
+                </div>
+            </div>
+        </div>
     );
 }
 
@@ -3000,11 +4960,22 @@ function updateOrderStatus(orderId, newStatus) {
                                                 </div>
                                                 <div className="admin-item-content">
                                                     <div style={{fontSize: '1rem', fontWeight: '600'}}>
-                                                        {booking.service.name}
+                                                        {booking.service?.name || booking.restaurant?.name || (booking.type === 'restaurant' ? 'Restaurant Reservation' : 'Booking')}
                                                     </div>
                                                     <div style={{fontSize: '0.9rem', color: 'var(--text-light)'}}>
-                                                        {booking.date} at {booking.time} • {formatPrice(booking.total)}
+                                                        {booking.date} at {booking.time} • {formatPrice(booking.total || 0)}
+                                                        {booking.partySize && ` • Party of ${booking.partySize}`}
                                                     </div>
+                                                    {booking.therapist && (
+                                                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)', marginTop: '0.25rem'}}>
+                                                            👤 Therapist: {booking.therapist?.name || booking.therapistId}
+                                                        </div>
+                                                    )}
+                                                    {booking.notes && (
+                                                        <div style={{fontSize: '0.85rem', color: 'var(--text-light)', marginTop: '0.25rem', fontStyle: 'italic'}}>
+                                                            📝 {booking.notes}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         ))}

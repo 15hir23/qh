@@ -1158,7 +1158,15 @@
         maxOrderValue: 10000,
         enableGuestTracking: true,
         enableAnalytics: true,
-        maintenanceMode: false
+        maintenanceMode: false,
+        support: {
+            phone: "+1-555-0123",
+            phoneDisplay: "(555) 012-3456",
+            email: "support@elmshirehotel.com",
+            chatEnabled: true,
+            hours: "24/7",
+            quickResponse: "We typically respond within 2 minutes"
+        }
     };
 const spaServices = [
     { 

@@ -1083,6 +1083,11 @@ app.get('/api/spa/services', (req, res) => {
   res.json(services);
 });
 
+// Get therapists
+app.get('/api/spa/therapists', (req, res) => {
+  res.json(database.staff.filter(st => st.available !== false));
+});
+
 // Get single spa service
 app.get('/api/spa/services/:serviceId', (req, res) => {
   const service = database.spaServices.find(s => s.id === req.params.serviceId);
@@ -1130,29 +1135,56 @@ app.get('/api/spa/availability/:serviceId/:date', (req, res) => {
 
 // Create booking
 app.post('/api/bookings', (req, res) => {
-  const { guestId, serviceId, date, time, therapistId, notes, paymentMethod, room } = req.body;
+  const { guestId, serviceId, date, time, therapistId, notes, paymentMethod, room, upsells, total, service, restaurant, type, partySize, occasion, specialRequests } = req.body;
   
   const bookingId = generateBookingId();
-  const service = database.spaServices.find(s => s.id === serviceId);
-  const therapist = database.staff.find(st => st.id === therapistId);
+  let bookingService = null;
+  let bookingTherapist = null;
+  
+  // Handle different booking types
+  if (type === 'restaurant') {
+    bookingService = restaurant;
+  } else if (service) {
+    bookingService = service;
+    if (serviceId && !bookingService?.id) {
+      const spaService = database.spaServices.find(s => s.id === serviceId);
+      if (spaService) bookingService = spaService;
+    }
+  } else if (serviceId) {
+    // Try to find service from database
+    const spaService = database.spaServices.find(s => s.id === serviceId);
+    if (spaService) bookingService = spaService;
+  }
+  
+  if (therapistId) {
+    bookingTherapist = database.staff.find(st => st.id === therapistId);
+  }
   
   const booking = {
     id: bookingId,
     guestId,
     room,
-    serviceId,
-    service: service,
+    serviceId: serviceId || service?.id,
+    service: bookingService,
     therapistId,
-    therapist: therapist,
+    therapist: bookingTherapist,
     date,
     time,
     notes,
-    paymentMethod,
+    paymentMethod: paymentMethod || 'free',
+    upsells: upsells || [],
+    total: total || 0,
+    type: type || 'spa',
+    partySize,
+    occasion,
+    specialRequests,
     status: 'confirmed',
     statusHistory: [
       { status: 'confirmed', time: new Date().toISOString(), note: 'Booking confirmed' }
     ],
-    instructions: `Please arrive at the Spa Reception 10 minutes before your ${service.name} appointment.`,
+    instructions: bookingService && bookingService.name 
+      ? `Please arrive at the ${type === 'restaurant' ? 'Restaurant' : (type === 'gym' ? 'Gym' : 'Spa')} Reception 10 minutes before your ${bookingService.name}.` 
+      : 'Please arrive on time.',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -1397,6 +1429,72 @@ app.delete('/api/admin/menu-items/:itemId', (req, res) => {
     res.status(404).json({ message: 'Item not found' });
   }
 });
+
+// ============ PAYMENT ENDPOINTS ============
+
+// Create payment intent for Stripe
+app.post('/api/payments/create-intent', (req, res) => {
+  const { amount, currency = 'usd', description } = req.body;
+  
+  // In production, you would call Stripe API here
+  // For now, return a mock client secret
+  const clientSecret = `pi_test_${Date.now()}_secret_${Math.random().toString(36).substring(7)}`;
+  
+  res.json({ clientSecret });
+});
+
+// Validate Apple Pay merchant session
+app.post('/api/payments/apple-pay/validate', async (req, res) => {
+  const { validationURL } = req.body;
+  
+  // In production, you would call Apple Pay API here
+  // For now, return a mock merchant session
+  const merchantSession = {
+    epochTimestamp: Date.now(),
+    expiresAt: Date.now() + 3600000,
+    merchantSessionIdentifier: `merchant_${Date.now()}`,
+    nonce: Math.random().toString(36),
+    merchantIdentifier: 'merchant.com.elmshirehotel',
+    domainName: 'elmshirehotel.com',
+    displayName: 'Elmshire Hotel'
+  };
+  
+  res.json({ merchantSession });
+});
+
+// Process Apple Pay payment
+app.post('/api/payments/apple-pay/process', async (req, res) => {
+  const { token, amount, currency } = req.body;
+  
+  // In production, you would process the payment with Stripe/Apple Pay
+  // For now, simulate successful payment
+  console.log('Processing Apple Pay payment:', { amount, currency });
+  
+  res.json({ 
+    success: true, 
+    paymentId: `pay_apple_${Date.now()}`,
+    amount,
+    currency
+  });
+});
+
+// Process Google Pay payment
+app.post('/api/payments/google-pay/process', async (req, res) => {
+  const { paymentData, amount, currency } = req.body;
+  
+  // In production, you would process the payment with Stripe/Google Pay
+  // For now, simulate successful payment
+  console.log('Processing Google Pay payment:', { amount, currency });
+  
+  res.json({ 
+    success: true, 
+    paymentId: `pay_google_${Date.now()}`,
+    amount,
+    currency
+  });
+});
+
+// ============ END PAYMENT ENDPOINTS ============
 
 // Serve frontend
 app.get('*', (req, res) => {

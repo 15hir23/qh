@@ -11,102 +11,209 @@
 }
 
 .eta-countdown {
-  background: linear-gradient(135deg, #49568d 0%, #bfc6da 100%);
-  color: white;
-  padding: 2rem;
-  border-radius: 16px;
-  text-align: center;
-  margin-bottom: 2rem;
-  box-shadow: 0 10px 30px rgba(102, 126, 234, 0.3);
+  background: linear-gradient(135deg, #49568d 0%, #bfc6da 100%) !important;
+  color: white !important;
+  padding: 2rem !important;
+  border-radius: 16px !important;
+  text-align: center !important;
+  margin-bottom: 2rem !important;
+  box-shadow: 0 10px 30px rgba(102, 126, 234, 0.3) !important;
 }
 
 .eta-time {
-  font-size: 3rem;
-  font-weight: 700;
-  font-family: 'Courier New', monospace;
-  letter-spacing: 2px;
+  font-size: 3rem !important;
+  font-weight: 700 !important;
+  font-family: 'Courier New', monospace !important;
+  letter-spacing: 2px !important;
 }
 
 .eta-label {
-  font-size: 0.9rem;
-  opacity: 0.9;
-  margin-top: 0.5rem;
+  font-size: 0.9rem !important;
+  opacity: 0.9 !important;
+  margin-top: 0.5rem !important;
 }
 
 .status-timeline {
-  position: relative;
-  padding-left: 2rem;
+  position: relative !important;
+  padding-left: 2rem !important;
+  margin-bottom: 2rem !important;
 }
 
 .timeline-step {
-  position: relative;
-  padding: 1.5rem 0 1.5rem 3rem;
-  margin-left: 1rem;
+  position: relative !important;
+  padding: 1.5rem 0 1.5rem 3rem !important;
+  margin-left: 1rem !important;
+  border-radius: 12px !important;
 }
 
 .timeline-step::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--border);
+  content: '' !important;
+  position: absolute !important;
+  left: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 3px !important;
+  background: var(--border) !important;
+  border-radius: 2px !important;
 }
 
 .timeline-step.completed::before {
-  background: var(--success);
+  background: var(--success) !important;
 }
 
 .timeline-step.completed .step-icon {
-  background: var(--success);
-  color: white;
+  background: var(--success) !important;
+  color: white !important;
 }
 
 .timeline-step.current {
-  background: var(--surface);
-  border-radius: 12px;
-  margin-right: -1rem;
-  padding-right: 1rem;
+  background: var(--surface) !important;
+  border-radius: 12px !important;
+  margin-right: -1rem !important;
+  padding-right: 1rem !important;
 }
 
 .timeline-step.current::after {
-  content: '';
-  position: absolute;
-  left: -1rem;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 20px;
-  height: 20px;
-  background: var(--primary);
-  border-radius: 50%;
-  border: 4px solid white;
-  box-shadow: 0 0 0 4px var(--primary);
-  animation: pulse 2s infinite;
+  content: '' !important;
+  position: absolute !important;
+  left: -1rem !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 20px !important;
+  height: 20px !important;
+  background: var(--primary) !important;
+  border-radius: 50% !important;
+  border: 4px solid white !important;
+  box-shadow: 0 0 0 4px var(--primary) !important;
+  animation: pulse 2s infinite !important;
 }
 
 .timeline-step .step-icon {
-  font-size: 2rem;
-  margin-bottom: 0.5rem;
-  width: 60px;
-  height: 60px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: white;
-  border-radius: 50%;
-  border: 2px solid var(--border);
+  font-size: 2rem !important;
+  margin-bottom: 0.5rem !important;
+  width: 60px !important;
+  height: 60px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: white !important;
+  border-radius: 50% !important;
+  border: 2px solid var(--border) !important;
 }
 
 .timeline-step .step-label {
-  font-weight: 600;
-  margin-bottom: 0.25rem;
-  font-size: 1.1rem;
+  font-weight: 600 !important;
+  margin-bottom: 0.25rem !important;
+  font-size: 1.1rem !important;
 }
 
 .timeline-step .step-time {
-  font-size: 0.85rem;
-  color: var(--text-light);
+  font-size: 0.85rem !important;
+  color: var(--text-light) !important;
+}
+
+@media (max-width: 768px) {
+  .order-tracking {
+    padding: 1rem !important;
+  }
+  
+  .eta-countdown {
+    padding: 1.5rem !important;
+    border-radius: 16px !important;
+  }
+  
+  .eta-time {
+    font-size: 2.5rem !important;
+  }
+  
+  .status-timeline {
+    padding-left: 1rem !important;
+  }
+  
+  .timeline-step {
+    padding: 1rem 0 1rem 2.5rem !important;
+    margin-left: 0.5rem !important;
+    border-radius: 12px !important;
+  }
+  
+  .timeline-step .step-icon {
+    width: 50px !important;
+    height: 50px !important;
+    font-size: 1.5rem !important;
+  }
+}
+
+/* Support Chat Styles */
+.support-chat-modal {
+  display: flex;
+  flex-direction: column;
+  max-width: 500px;
+  height: 600px;
+  max-height: 90vh;
+  border-radius: 16px;
+}
+
+.support-order-select-modal {
+  border-radius: 16px;
+}
+
+.support-chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: #f8f9fa;
+}
+
+.support-chat-messages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.support-chat-messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.support-chat-messages::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.support-chat-messages::-webkit-scrollbar-thumb:hover {
+  background: var(--text-light);
+}
+
+@media (max-width: 768px) {
+  .support-chat-modal {
+    max-width: 100%;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+  
+  .support-order-select-modal {
+    max-width: 100%;
+    border-radius: 0;
+    height: 100vh;
+    max-height: 100vh;
+  }
+  
+  .modal {
+    border-radius: 16px 16px 0 0 !important;
+  }
+  
+  .order-tracking {
+    border-radius: 0;
+  }
+  
+  .eta-countdown {
+    border-radius: 16px;
+  }
+  
+  .card {
+    border-radius: 16px;
+  }
 }
 
 /* Tip Options */
@@ -323,6 +430,16 @@
     
     <!-- Scripts -->
     <script src="config.js"></script>
+    <script src="data-storage.js"></script>
+    <script src="calendar-utils.js"></script>
+    <script src="map-utils.js"></script>
+    <script src="payment-utils.js"></script>
+    <!-- Stripe.js (test mode - works without real key for demo) -->
+    <script src="https://js.stripe.com/v3/"></script>
+    <!-- Leaflet CSS (for maps - free, no API key) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Leaflet JS (for maps - free, no API key) -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://code.iconify.design/iconify-icon/1.0.8/iconify-icon.min.js"></script>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
