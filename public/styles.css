@@ -1129,6 +1129,208 @@ body {
     margin-bottom: 1rem;
 }
 
+/* Home Screen Hero */
+.home-hero {
+    text-align: center;
+    margin-bottom: 2.5rem;
+}
+
+.home-subtitle {
+    color: var(--text-light);
+    font-size: 0.95rem;
+    margin-top: 0.5rem;
+    font-weight: 400;
+}
+
+/* Home Grid */
+.home-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+/* Home Cards - Modern Design */
+.home-card {
+    background: white;
+    border-radius: 24px;
+    padding: 2rem;
+    cursor: pointer;
+    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    border: 1px solid rgba(0, 0, 0, 0.05);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+}
+
+.home-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: linear-gradient(90deg, transparent, currentColor, transparent);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+.home-card:hover {
+    transform: translateY(-8px) scale(1.02);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+}
+
+.home-card:hover::before {
+    opacity: 1;
+}
+
+.home-card-image {
+    width: 100%;
+    max-width: 200px;
+    height: auto;
+    margin: 0 auto 1.5rem;
+    display: block;
+    border-radius: 16px;
+    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    object-fit: contain;
+}
+
+.home-card-icon {
+    position: relative;
+    z-index: 1;
+    color: white !important;
+}
+
+.home-card-icon-fallback {
+    font-size: 2.5rem;
+    position: relative;
+    z-index: 1;
+}
+
+.home-card-content {
+    flex: 1;
+    width: 100%;
+    text-align: center;
+}
+
+.home-card .card-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+    color: var(--text-dark);
+    transition: color 0.3s ease;
+    text-align: center;
+}
+
+.home-card:hover .card-title {
+    color: var(--primary);
+}
+
+.home-card:hover .home-card-image {
+    transform: scale(1.05);
+}
+
+.home-card .card-description {
+    color: var(--text-light);
+    font-size: 0.9rem;
+    line-height: 1.6;
+    margin-bottom: 0;
+    text-align: center;
+}
+
+.home-card-arrow {
+    position: absolute;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    font-size: 1.5rem;
+    color: var(--text-light);
+    transition: all 0.3s ease;
+    opacity: 0.5;
+}
+
+.home-card:hover .home-card-arrow {
+    transform: translateX(4px);
+    opacity: 1;
+    color: var(--primary);
+}
+
+/* Home Card Color Variants */
+.home-card-primary {
+    border-top: 4px solid #10b981;
+}
+
+.home-card-primary:hover {
+    border-color: #10b981;
+    box-shadow: 0 20px 60px rgba(16, 185, 129, 0.2);
+}
+
+.home-card-warm {
+    border-top: 4px solid #f59e0b;
+}
+
+.home-card-warm:hover {
+    border-color: #f59e0b;
+    box-shadow: 0 20px 60px rgba(245, 158, 11, 0.2);
+}
+
+.home-card-purple {
+    border-top: 4px solid #8b5cf6;
+}
+
+.home-card-purple:hover {
+    border-color: #8b5cf6;
+    box-shadow: 0 20px 60px rgba(139, 92, 246, 0.2);
+}
+
+.home-card-red {
+    border-top: 4px solid #ef4444;
+}
+
+.home-card-red:hover {
+    border-color: #ef4444;
+    box-shadow: 0 20px 60px rgba(239, 68, 68, 0.2);
+}
+
+.home-card-cyan {
+    border-top: 4px solid #06b6d4;
+}
+
+.home-card-cyan:hover {
+    border-color: #06b6d4;
+    box-shadow: 0 20px 60px rgba(6, 182, 212, 0.2);
+}
+
+/* Mobile Responsive */
+@media (max-width: 768px) {
+    .home-grid {
+        grid-template-columns: 1fr;
+        gap: 1.25rem;
+    }
+    
+    .home-card {
+        padding: 1.75rem 1.5rem;
+        border-radius: 20px;
+    }
+    
+    .home-card-image {
+        max-width: 160px;
+        border-radius: 14px;
+        margin-bottom: 1.25rem;
+    }
+    
+    .home-card .card-title {
+        font-size: 1.15rem;
+    }
+    
+    .home-subtitle {
+        font-size: 0.9rem;
+    }
+}
+
 
 /* Grid */
 .grid {

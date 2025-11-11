@@ -905,9 +905,9 @@ function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, select
 
     const renderHomeBadge = (icon, accent, fallback) => {
         if (IconBadge) {
-            return <IconBadge icon={icon} accent={accent} className="card-icon" />;
+            return <IconBadge icon={icon} accent={accent} className="home-card-icon" size={32} />;
         }
-        return <div className="card-icon">{fallback}</div>;
+        return <div className="home-card-icon-fallback">{fallback}</div>;
     };
 
     return (
@@ -926,35 +926,75 @@ function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, select
             </header>
 
             <div className="content">
-                
+                <div className="home-hero">
+                    <h2 className="section-title">{t('whatToDo', language)}</h2>
+                    <p className="home-subtitle">Choose a service to get started</p>
+                </div>
 
-                <h2 className="section-title">{t('whatToDo', language)}</h2>
-
-                <div className="grid grid-2">
-                    <div className="card card-curved" onClick={() => setScreen('menu')}>
-                        {renderHomeBadge('lucide:utensils-crossed', '#10b981', '🍽')}
-                        <div className="card-title">{t('roomService', language)}</div>
-                        <p className="card-description">{t('roomServiceDesc', language)}</p>
+                <div className="home-grid">
+                    <div className="home-card home-card-primary" onClick={() => setScreen('menu')}>
+                        <img 
+                            src="image/Roomservice.png" 
+                            alt="Room Service"
+                            className="home-card-image"
+                        />
+                        <div className="home-card-content">
+                            <div className="card-title">{t('roomService', language)}</div>
+                            <p className="card-description">{t('roomServiceDesc', language)}</p>
+                        </div>
+                        <div className="home-card-arrow">→</div>
                     </div>
-                    <div className="card card-curved" onClick={() => setScreen('restaurant')}>
-                        {renderHomeBadge('lucide:building', '#f59e0b', '🏨')}
-                        <div className="card-title">Restaurants</div>
-                        <p className="card-description">Make table reservations</p>
+                    
+                    <div className="home-card home-card-warm" onClick={() => setScreen('restaurant')}>
+                        <img 
+                            src="image/restaurant.png" 
+                            alt="Restaurant"
+                            className="home-card-image"
+                        />
+                        <div className="home-card-content">
+                            <div className="card-title">Restaurants</div>
+                            <p className="card-description">Make table reservations</p>
+                        </div>
+                        <div className="home-card-arrow">→</div>
                     </div>
-                    <div className="card card-curved" onClick={() => setScreen('spa')}>
-                        {renderHomeBadge('lucide:sparkles', '#8b5cf6', '💆')}
-                        <div className="card-title">{t('spaWellness', language)}</div>
-                        <p className="card-description">{t('spaWellnessDesc', language)}</p>
+                    
+                    <div className="home-card home-card-purple" onClick={() => setScreen('spa')}>
+                        <img 
+                            src="image/spawellness.png" 
+                            alt="Spa & Wellness"
+                            className="home-card-image"
+                        />
+                        <div className="home-card-content">
+                            <div className="card-title">{t('spaWellness', language)}</div>
+                            <p className="card-description">{t('spaWellnessDesc', language)}</p>
+                        </div>
+                        <div className="home-card-arrow">→</div>
                     </div>
-                    <div className="card card-curved" onClick={() => setScreen('gym')}>
-                        {renderHomeBadge('lucide:dumbbell', '#ef4444', '🏋️')}
-                        <div className="card-title">{t('gymFitness', language)}</div>
-                        <p className="card-description">{t('gymFitnessDesc', language)}</p>
+                    
+                    <div className="home-card home-card-red" onClick={() => setScreen('gym')}>
+                        <img 
+                            src="image/gym.png" 
+                            alt="Gym & Fitness"
+                            className="home-card-image"
+                        />
+                        <div className="home-card-content">
+                            <div className="card-title">{t('gymFitness', language)}</div>
+                            <p className="card-description">{t('gymFitnessDesc', language)}</p>
+                        </div>
+                        <div className="home-card-arrow">→</div>
                     </div>
-                    <div className="card card-curved" onClick={() => setScreen('assistance')}>
-                        {renderHomeBadge('lucide:bell', '#06b6d4', '🔔')}
-                        <div className="card-title">{t('callAssistance', language)}</div>
-                        <p className="card-description">{t('callAssistanceDesc', language)}</p>
+                    
+                    <div className="home-card home-card-cyan" onClick={() => setScreen('assistance')}>
+                        <img 
+                            src="image/callassist.png" 
+                            alt="Call Assistance"
+                            className="home-card-image"
+                        />
+                        <div className="home-card-content">
+                            <div className="card-title">{t('callAssistance', language)}</div>
+                            <p className="card-description">{t('callAssistanceDesc', language)}</p>
+                        </div>
+                        <div className="home-card-arrow">→</div>
                     </div>
                 </div>
 
