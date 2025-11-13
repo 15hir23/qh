@@ -26,6 +26,31 @@ const calculateTotal = (subtotal) => getUtils().calculateTotal ? getUtils().calc
 };
 const isMenuAvailable = (schedule) => getUtils().isMenuAvailable ? getUtils().isMenuAvailable(schedule) : true;
 const getNextMenuAvailability = (schedule) => getUtils().getNextAvailability ? getUtils().getNextAvailability(schedule) : null;
+
+const parseGuestToken = (token) => {
+    if (!token) return null;
+    try {
+        const decoded = JSON.parse(atob(token));
+        if (!decoded.room) return null;
+
+        const name = decoded.name || decoded.guestName || `Guest ${decoded.room}`;
+        const lastName = decoded.lastName || (name.split(' ').slice(-1)[0] || '');
+
+        return {
+            id: decoded.id || `G-${decoded.room}`,
+            name,
+            lastName,
+            room: decoded.room,
+            email: decoded.email || '',
+            preferences: decoded.preferences || { language: 'en', dietary: [], allergies: [] },
+            isTokenGuest: true
+        };
+    } catch (error) {
+        console.error('Failed to parse guest token', error);
+        return null;
+    }
+};
+
 const storage = getUtils().storage || {
     set: (key, value) => localStorage.setItem(`qhop_${key}`, JSON.stringify(value)),
     get: (key) => {
@@ -282,6 +307,12 @@ function App() {
     const [currentScreen, setCurrentScreen] = useState('welcome');
     const [language, setLanguage] = useState(storage.get('language') || 'en');
     const [guest, setGuest] = useState(null);
+    const initialDeviceId = useMemo(() => {
+        return window.__DEVICE_ID__ || storage.get('deviceId') || null;
+    }, []);
+    const [deviceId, setDeviceId] = useState(initialDeviceId);
+    const [binding, setBinding] = useState(null);
+    const [currentLocation, setCurrentLocation] = useState(() => storage.get('locationBinding'));
     const [cart, setCart] = useState([]);
     const [orders, setOrders] = useState([]);
     const [bookings, setBookings] = useState([]);
@@ -301,6 +332,18 @@ function App() {
     const [lastBooking, setLastBooking] = useState(null);
     const [stripe, setStripe] = useState(null);
     const [pollingIntervals, setPollingIntervals] = useState([]);
+    const processedGuestTokenRef = useRef(false);
+    const processedLocationTokenRef = useRef(false);
+    useEffect(() => {
+        if (!deviceId) {
+            const generatedId = (window.crypto && window.crypto.randomUUID)
+                ? window.crypto.randomUUID()
+                : `device-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+            setDeviceId(generatedId);
+            storage.set('deviceId', generatedId);
+        }
+    }, [deviceId]);
+
     // Listen for catalog updates from admin panel
 useEffect(() => {
         const handleCatalogUpdate = () => {
@@ -363,30 +406,6 @@ useEffect(() => {
 
 
 // ADD: Apple Wallet pass generator (simplified)
-    useEffect(() => {
-        // Check if guest data is in URL (from QR code scan)
-        const urlParams = new URLSearchParams(window.location.search);
-        const guestToken = urlParams.get('guest');
-        
-        if (guestToken) {
-            try {
-                const guestData = JSON.parse(atob(guestToken));
-                const mockGuest = {
-                    id: `g${Date.now()}`,
-                    name: guestData.name,
-                    room: guestData.room,
-                email: guestData.email || '',
-                preferences: { language: 'en', dietary: [], allergies: [] }
-            };
-            setGuest(mockGuest);
-            
-            // Clean URL
-            window.history.replaceState({}, document.title, window.location.pathname);
-        } catch (error) {
-            console.error('Invalid QR code data:', error);
-        }
-    }
-}, []);
     useEffect(() => {
         initializeApp();
     }, []);
@@ -562,21 +581,216 @@ useEffect(() => {
         await fetchBookings();
     }
 
+    const persistBinding = useCallback((payload) => {
+        if (!payload) {
+            setBinding(null);
+            setGuest(null);
+            return;
+        }
+
+        const enriched = {
+            ...payload,
+            updatedAt: new Date().toISOString()
+        };
+
+        setBinding(enriched.binding);
+        setGuest(enriched.guest);
+    }, []);
+
+    const persistLocation = useCallback((location) => {
+        if (!location) {
+            setCurrentLocation(null);
+            storage.remove('locationBinding');
+            return;
+        }
+
+        const payload = {
+            ...location,
+            savedAt: new Date().toISOString()
+        };
+
+        setCurrentLocation(payload);
+        storage.set('locationBinding', payload);
+    }, []);
+
+    const refreshBinding = useCallback(async () => {
+        if (!deviceId) return null;
+        const response = await APIService.get(`/api/room/bindings/${deviceId}`);
+
+        if (response?.success && response.binding && response.guest) {
+            persistBinding({
+                binding: response.binding,
+                guest: response.guest
+            });
+            return response;
+        }
+
+        if (response?.error === 'HTTP 404') {
+            persistBinding(null);
+        }
+
+        return null;
+    }, [deviceId, persistBinding]);
+
+    const bindDeviceToRoom = useCallback(async (token) => {
+        if (!deviceId || !token) return null;
+        try {
+            const response = await APIService.post('/api/room/bind', {
+                deviceId,
+                token
+            });
+
+            if (response?.success && response.binding && response.guest) {
+                persistBinding({
+                    binding: response.binding,
+                    guest: response.guest
+                });
+                return response;
+            }
+
+            throw new Error(response?.message || 'Failed to bind device to room');
+        } catch (error) {
+            console.error('Room binding failed:', error);
+            persistBinding(null);
+            processedGuestTokenRef.current = false;
+            throw error;
+        }
+    }, [deviceId, persistBinding]);
+
+    const unbindDevice = useCallback(async () => {
+        if (!deviceId) return;
+        try {
+            const response = await APIService.post('/api/room/unbind', { deviceId });
+            if (response?.success) {
+                processedGuestTokenRef.current = false;
+                processedLocationTokenRef.current = false;
+                persistBinding(null);
+                setCurrentLocation(null);
+                storage.remove('locationBinding');
+                console.log('[BIND EFFECT] device manually unbound');
+            } else {
+                throw new Error(response?.message || 'Failed to unbind device');
+            }
+        } catch (error) {
+            console.error('Unbind failed:', error);
+            alert('Failed to unlink this device. Please try again.');
+        }
+    }, [deviceId, persistBinding]);
+
+    const fetchDeviceLocation = useCallback(async () => {
+        if (!deviceId) return null;
+        const response = await APIService.get(`/api/location/device/${deviceId}`);
+
+        if (response?.success && response.location) {
+            const payload = {
+                ...response.location,
+                scannedAt: response.scannedAt
+            };
+            persistLocation(payload);
+            return payload;
+        }
+
+        return null;
+    }, [deviceId, persistLocation]);
+
+    const tagLocationFromToken = useCallback(async (token) => {
+        if (!deviceId || !token) return null;
+        try {
+            const response = await APIService.post('/api/location/tag', {
+                deviceId,
+                token
+            });
+
+            if (response?.success && response.location) {
+                const payload = {
+                    ...response.location,
+                    scannedAt: response.scannedAt,
+                    token
+                };
+                persistLocation(payload);
+                return payload;
+            }
+
+            throw new Error(response?.message || 'Failed to tag location');
+        } catch (error) {
+            console.error('Location tagging failed:', error);
+            throw error;
+        }
+    }, [deviceId, persistLocation]);
+
+    const clearLocationBinding = useCallback(() => {
+        persistLocation(null);
+    }, [persistLocation]);
+
+    useEffect(() => {
+        if (!deviceId) {
+            const generated = (window.crypto?.randomUUID?.() ?? `device-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`);
+            console.log('[DEVICE] generated new deviceId', generated);
+            setDeviceId(generated);
+            storage.set('deviceId', generated);
+            window.__DEVICE_ID__ = generated;
+        } else {
+            console.log('[DEVICE] using existing deviceId', deviceId);
+            window.__DEVICE_ID__ = deviceId;
+        }
+    }, [deviceId]);
+
+    useEffect(() => {
+        if (!deviceId) {
+            console.log('[BIND EFFECT] waiting for deviceId');
+            return;
+        }
+
+        const run = () => {
+            const params = new URLSearchParams(window.location.search);
+            const guestToken = params.get('guest');
+            const locationToken = params.get('location');
+
+            console.log('[BIND EFFECT] start', {
+                deviceId,
+                hasGuestToken: Boolean(guestToken),
+                hasLocationToken: Boolean(locationToken)
+            });
+
+            const promises = [];
+
+            if (guestToken && !processedGuestTokenRef.current) {
+                processedGuestTokenRef.current = true;
+                const tokenGuest = parseGuestToken(guestToken);
+                console.log('[BIND EFFECT] parsed token guest', tokenGuest);
+                if (tokenGuest) {
+                    setGuest(tokenGuest);
+                }
+                promises.push(bindDeviceToRoom(guestToken));
+            } else if (!guestToken && !binding) {
+                promises.push(refreshBinding());
+            }
+
+            if (locationToken && !processedLocationTokenRef.current) {
+                processedLocationTokenRef.current = true;
+                promises.push(tagLocationFromToken(locationToken));
+            } else if (!locationToken && !currentLocation) {
+                promises.push(fetchDeviceLocation());
+            }
+
+            if (promises.length > 0) {
+                Promise.allSettled(promises).then(results => {
+                console.log('[BIND EFFECT] promises settled', results);
+                });
+            }
+        };
+
+        // Allow URL/query/state to stabilise before reading params
+        const timer = setTimeout(run, 0);
+        return () => clearTimeout(timer);
+    }, [deviceId, binding, currentLocation, bindDeviceToRoom, refreshBinding, tagLocationFromToken, fetchDeviceLocation]);
+
     async function initializeApp() {
         try {
             // Auto-detect language
             const detectedLang = window.QHopUtils.detectLanguage();
             const savedLang = storage.get('language');
             setLanguage(savedLang || detectedLang);
-    
-            const mockGuest = {
-                id: 'g001',
-                name: 'Alexandra Victoria',
-                room: '512',
-                email: 'alex@example.com',
-                preferences: { language: savedLang || detectedLang, dietary: [], allergies: [] }
-            };
-            setGuest(mockGuest);
     
             const savedCart = storage.get('cart');
             if (savedCart) setCart(savedCart);
@@ -591,9 +805,11 @@ useEffect(() => {
             }
     
             // Fetch bookings from backend first, fallback to localStorage
-            // Use mockGuest.id since guest state hasn't updated yet
+            const activeGuestId = binding?.guest_id || guest?.id || null;
             try {
-                const backendBookings = await APIService.get(`/api/bookings?guestId=${mockGuest.id}`).catch(() => null);
+                const backendBookings = activeGuestId
+                    ? await APIService.get(`/api/bookings?guestId=${activeGuestId}`).catch(() => null)
+                    : null;
                 console.log('Backend bookings on init:', backendBookings);
                 
                 if (backendBookings && Array.isArray(backendBookings) && backendBookings.length > 0) {
@@ -707,71 +923,124 @@ useEffect(() => {
     };
 
     const placeOrder = async (orderData) => {
-        const newOrder = {
-            id: `ORD-${Date.now()}`,
-            ...orderData,
-            items: cart,
-            status: 'pending',
-            createdAt: Date.now(),
-            estimatedTime: 25,
-            guestId: guest.id,
-            guestName: guest.name,
-            room: guest.room,
-            statusTimestamps: {
-                pending: Date.now()
-            }
+        if (!deviceId) {
+            alert('We could not identify this device. Please refresh and scan the QR code again.');
+            return null;
+        }
+
+        if (orderData.paymentMethod === 'room' && !binding) {
+            alert('Room charge is only available after scanning your room QR code.');
+            throw new Error('Room charge requires active binding');
+        }
+
+        const payload = {
+            deviceId,
+            guestId: binding?.guest_id || guest?.id || null,
+            items: cart.map(item => ({
+                id: item.id,
+                name: item.name,
+                price: item.price,
+                quantity: item.quantity,
+                selectedAddOns: item.selectedAddOns || [],
+                specialInstructions: item.specialInstructions || '',
+                image: item.image,
+                categoryId: item.categoryId
+            })),
+            zoneId: orderData.zone || selectedZone || 'room',
+            deliveryMethod: orderData.deliveryMethod,
+            scheduledTime: orderData.orderType === 'scheduled' && orderData.scheduledDate && orderData.scheduledTime
+                ? `${orderData.scheduledDate} ${orderData.scheduledTime}`
+                : 'ASAP',
+            paymentMethod: orderData.paymentMethod,
+            notes: orderData.notes || '',
+            location: currentLocation || null,
+            locationToken: orderData.locationToken,
+            orderType: orderData.orderType,
+            tipAmount: orderData.tipAmount || 0,
+            subtotal: orderData.subtotal,
+            tax: orderData.tax,
+            serviceFee: orderData.serviceFee,
+            total: orderData.total
         };
-     
-        setOrders(prev => {
-            const updated = [...prev, newOrder];
-            // Save to localStorage
-            storage.set('orders', updated);
-            return updated;
-        });
-        setLastOrder(newOrder);
-        
-        // Store in global admin
-        if (!window.QHopAdmin.orders) window.QHopAdmin.orders = [];
-        window.QHopAdmin.orders.unshift(newOrder);
-        
-        clearCart();
-        
-        // Start polling for order updates
-        const interval = setInterval(() => {
-            const updatedOrder = window.QHopAdmin.orders.find(o => o.id === newOrder.id);
-            if (updatedOrder && updatedOrder.status !== newOrder.status) {
-                // ADD TIMESTAMP when status changes
-                if (!updatedOrder.statusTimestamps) {
-                    updatedOrder.statusTimestamps = {};
-                }
-                updatedOrder.statusTimestamps[updatedOrder.status] = Date.now();
-                
-                setOrders(prev => {
-                    const updated = prev.map(o => 
-                    o.id === updatedOrder.id ? updatedOrder : o
-                    );
-                    // Save to localStorage on status update
-                    storage.set('orders', updated);
-                    return updated;
-                });
-                
-                window.QHopUtils.showNotification(
-                    'Order Update',
-                    `Your order is now ${updatedOrder.status}`
-                );
-                
-                if (updatedOrder.status === 'delivered') {
-                    clearInterval(interval);
-                }
+
+        try {
+            const apiResponse = await APIService.post('/api/orders', payload);
+
+            if (!apiResponse?.success || !apiResponse.order) {
+                throw new Error(apiResponse?.message || apiResponse?.error || 'Failed to submit order');
             }
-        }, 3000);
-        
-        setPollingIntervals(prev => [...prev, interval]);
-        
-        return newOrder;
+
+            const serverOrder = apiResponse.order;
+            const orderRecord = {
+                ...serverOrder,
+                tipAmount: orderData.tipAmount || 0,
+                orderType: orderData.orderType,
+                scheduledDate: orderData.scheduledDate,
+                scheduledTimeSlot: orderData.scheduledTime,
+                items: cart,
+                location: serverOrder.location || currentLocation || null,
+                deviceId,
+                statusTimestamps: {
+                    pending: Date.now()
+                }
+            };
+
+            setOrders(prev => {
+                const updated = [...prev, orderRecord];
+                storage.set('orders', updated);
+                return updated;
+            });
+            setLastOrder(orderRecord);
+
+            if (!window.QHopAdmin.orders) window.QHopAdmin.orders = [];
+            window.QHopAdmin.orders.unshift(orderRecord);
+
+            clearCart();
+
+            const interval = setInterval(() => {
+                const updatedOrder = window.QHopAdmin.orders.find(o => o.id === orderRecord.id);
+                if (updatedOrder && updatedOrder.status !== orderRecord.status) {
+                    if (!updatedOrder.statusTimestamps) {
+                        updatedOrder.statusTimestamps = {};
+                    }
+                    updatedOrder.statusTimestamps[updatedOrder.status] = Date.now();
+
+                    setOrders(prev => {
+                        const updated = prev.map(o =>
+                            o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o
+                        );
+                        storage.set('orders', updated);
+                        return updated;
+                    });
+
+                    orderRecord.status = updatedOrder.status;
+                    orderRecord.statusTimestamps = updatedOrder.statusTimestamps;
+
+                    window.QHopUtils.showNotification(
+                        'Order Update',
+                        `Your order is now ${updatedOrder.status}`
+                    );
+
+                    if (updatedOrder.status === 'delivered') {
+                        clearInterval(interval);
+                    }
+                }
+            }, 3000);
+
+            setPollingIntervals(prev => [...prev, interval]);
+
+            return orderRecord;
+        } catch (error) {
+            console.error('Order submission failed:', error);
+            throw error;
+        }
     };
 
     const createBooking = async (bookingData) => {
+        if (!guest || !binding) {
+            alert('Please scan your room QR code to book services.');
+            throw new Error('Room binding required');
+        }
         // First, create booking via API
         try {
             console.log('Creating booking via API:', bookingData);
@@ -877,6 +1146,10 @@ useEffect(() => {
     };
 
     const requestAssistance = async (type, details) => {
+        if (!guest || !binding) {
+            alert('Please scan your room QR code before requesting assistance.');
+            return null;
+        }
         const request = {
             id: `AST-${Date.now()}`,
             type,
@@ -974,7 +1247,20 @@ useEffect(() => {
     />
 )}
             {currentScreen === 'welcome' && <window.QHopStartPage.WelcomeScreen guest={guest} language={language} onContinue={() => setCurrentScreen('home')} />}
-            {currentScreen === 'home' && <HomeScreen setScreen={setCurrentScreen} guest={guest} cartCount={cartCount} onCartClick={() => setShowCart(true)} language={language} selectedZone={selectedZone} />}
+            {currentScreen === 'home' && (
+                <HomeScreen
+                    setScreen={setCurrentScreen}
+                    guest={guest}
+                    cartCount={cartCount}
+                    onCartClick={() => setShowCart(true)}
+                    language={language}
+                    selectedZone={selectedZone}
+                    binding={binding}
+                    currentLocation={currentLocation}
+                    onClearLocation={clearLocationBinding}
+                    onUnbind={unbindDevice}
+                />
+            )}
             {currentScreen === 'menu' && (
                 <MenuScreen 
                     setScreen={setCurrentScreen} 
@@ -991,7 +1277,19 @@ useEffect(() => {
             )}
             {currentScreen === 'spa' && <SpaScreen setScreen={setCurrentScreen} guest={guest} onBookingComplete={createBooking} language={language} />}
             {currentScreen === 'gym' && <GymScreen setScreen={setCurrentScreen} guest={guest} onBookingComplete={createBooking} language={language} />}
-            {currentScreen === 'checkout' && <CheckoutScreen setScreen={setCurrentScreen} cart={cart} guest={guest} selectedZone={selectedZone} onPlaceOrder={placeOrder} language={language} />}
+            {currentScreen === 'checkout' && (
+                <CheckoutScreen
+                    setScreen={setCurrentScreen}
+                    cart={cart}
+                    guest={guest}
+                    selectedZone={selectedZone}
+                    onPlaceOrder={placeOrder}
+                    language={language}
+                    canChargeRoom={Boolean(binding)}
+                    currentLocation={currentLocation}
+                    onClearLocation={clearLocationBinding}
+                />
+            )}
             {currentScreen === 'success' && <SuccessScreen setScreen={setCurrentScreen} order={lastOrder} booking={lastBooking} language={language} />}
             {currentScreen === 'orders' && <OrdersScreen setScreen={setCurrentScreen} orders={orders} language={language} guest={guest} onCancelOrder={handleCancelOrder} />}
             {currentScreen === 'bookings' && <BookingsScreen setScreen={setCurrentScreen} bookings={bookings} language={language} />}
@@ -1086,8 +1384,13 @@ function LanguageSelector({ language, onChange, show }) {
 // ====================
 // HOME SCREEN
 // ====================
-function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, selectedZone }) {
+function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, selectedZone, binding, currentLocation, onClearLocation, onUnbind }) {
     const IconBadge = window.QHopComponents?.IconBadge;
+    const isGuestBound = Boolean(binding && guest);
+    const hasTokenGuest = Boolean(guest) && !isGuestBound;
+    const locationScanTime = currentLocation?.scannedAt
+        ? new Date(currentLocation.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : null;
 
     const renderHomeBadge = (icon, accent, fallback) => {
         if (IconBadge) {
@@ -1115,6 +1418,60 @@ function HomeScreen({ setScreen, guest, cartCount, onCartClick, language, select
                 <div className="home-hero">
                 <h2 className="section-title">{t('whatToDo', language)}</h2>
                     <p className="home-subtitle">Choose a service to get started</p>
+                </div>
+
+                <div className="card mb-3" style={{ background: isGuestBound ? '#ecfdf5' : hasTokenGuest ? '#eff6ff' : '#fff7ed', border: `1px solid ${isGuestBound ? '#34d399' : hasTokenGuest ? '#93c5fd' : '#fb923c'}` }}>
+                    <h3 className="mb-1" style={{ color: isGuestBound ? '#047857' : hasTokenGuest ? '#1d4ed8' : '#b45309' }}>Room Binding</h3>
+                    {isGuestBound ? (
+                        <>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+                                <p style={{ margin: 0, flex: 1 }}>
+                                    Device bound to <strong>Room {guest.room}</strong>. All orders bill to the room unless you choose another payment method.
+                                </p>
+                                {typeof onUnbind === 'function' && (
+                                    <button
+                                        className="btn btn-secondary"
+                                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                                        onClick={onUnbind}
+                                    >
+                                        Unlink
+                                    </button>
+                                )}
+                            </div>
+                        </>
+                    ) : hasTokenGuest ? (
+                        <p style={{ margin: 0 }}>
+                            Linking <strong>Room {guest.room}</strong> for <strong>{guest.name}</strong>. Orders will post to the room once binding finishes—if this message persists, refresh or scan again.
+                        </p>
+                    ) : (
+                        <p style={{ margin: 0 }}>
+                            Scan your in-room QR code to unlock room charging and personalised service.
+                        </p>
+                    )}
+                </div>
+
+                <div className="card mb-3" style={{ border: '1px solid var(--border)' }}>
+                    <h3 className="mb-1">Delivery Location</h3>
+                    {currentLocation ? (
+                        <>
+                            <p style={{ marginBottom: '0.5rem' }}>
+                                Latest scan: <strong>{currentLocation.label}</strong>
+                                {locationScanTime ? ` • ${locationScanTime}` : ''}
+                            </p>
+                            <p style={{ fontSize: '0.85rem', color: 'var(--text-light)', marginBottom: '0.75rem' }}>
+                                Staff will deliver to this spot while your device stays bound to the room.
+                            </p>
+                            {typeof onClearLocation === 'function' && (
+                                <button className="btn btn-secondary" onClick={onClearLocation} style={{ width: 'fit-content' }}>
+                                    Clear Location
+                                </button>
+                            )}
+                        </>
+                    ) : (
+                        <p style={{ margin: 0 }}>
+                            Scan a pool, beach, or venue QR code to tell staff where you are. Otherwise we’ll default to your room.
+                        </p>
+                    )}
                 </div>
 
                 <div className="home-grid">
@@ -2265,9 +2622,9 @@ function CartDrawer({ cart, show, onClose, updateQuantity, removeFromCart, onChe
 // ❌ The code shown in your CheckoutScreen is incomplete
 
 // NEED TO REPLACE CheckoutScreen with this:
-function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, language }) {
+function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, language, canChargeRoom, currentLocation, onClearLocation }) {
     const [deliveryMethod, setDeliveryMethod] = useState('room');
-    const [paymentMethod, setPaymentMethod] = useState('room'); // 'room' or 'advance'
+    const [paymentMethod, setPaymentMethod] = useState(canChargeRoom ? 'room' : 'advance'); // 'room' or 'advance'
     const [processing, setProcessing] = useState(false);
     const [tipAmount, setTipAmount] = useState(0);
     const [customTip, setCustomTip] = useState('');
@@ -2330,6 +2687,14 @@ function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, la
         return slots;
     };
   
+    useEffect(() => {
+        if (!canChargeRoom && paymentMethod === 'room') {
+            setPaymentMethod('advance');
+        }
+    }, [canChargeRoom, paymentMethod]);
+
+    const locationLabel = currentLocation?.label || (guest?.room ? `Room ${guest.room}` : 'Room');
+
     async function handlePlaceOrder() {
         setProcessing(true);
         
@@ -2357,7 +2722,8 @@ function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, la
                 total: finalTotal,
                 orderType,
                 scheduledDate: orderType === 'scheduled' ? scheduledDate : null,
-                scheduledTime: orderType === 'scheduled' ? scheduledTime : null
+                scheduledTime: orderType === 'scheduled' ? scheduledTime : null,
+                locationToken: currentLocation?.token || null
             });
             
             setTimeout(() => {
@@ -2507,9 +2873,17 @@ function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, la
                 {/* Payment Method */}
                 <div className="card mb-3">
                     <h3 className="mb-2">{t('paymentMethod', language)}</h3>
-                    <label className="form-check">
-                        <input type="radio" checked={paymentMethod === 'room'} onChange={() => setPaymentMethod('room')} />
-                        <span>Charge to Room {guest?.room}</span>
+                    <label className="form-check" style={{ opacity: canChargeRoom ? 1 : 0.5, cursor: canChargeRoom ? 'pointer' : 'not-allowed' }}>
+                        <input
+                            type="radio"
+                            checked={paymentMethod === 'room'}
+                            onChange={() => canChargeRoom && setPaymentMethod('room')}
+                            disabled={!canChargeRoom}
+                        />
+                        <span>
+                            Charge to Room {guest?.room}
+                            {!canChargeRoom && <span style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-light)' }}>Scan your room QR code to enable</span>}
+                        </span>
                     </label>
                     <label className="form-check">
                         <input type="radio" checked={paymentMethod === 'advance'} onChange={() => setPaymentMethod('advance')} />
@@ -2539,6 +2913,28 @@ function CheckoutScreen({ setScreen, cart, guest, selectedZone, onPlaceOrder, la
                     )}
                 </div>
                 
+                {/* Delivery Location Summary */}
+                <div className="card mb-3" style={{ border: '1px solid var(--border)' }}>
+                    <h3 className="mb-1">Deliver To</h3>
+                    <p style={{ marginBottom: '0.5rem' }}>
+                        <strong>{locationLabel}</strong>
+                    </p>
+                    {currentLocation ? (
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-light)' }}>
+                            Last scanned location QR code. Staff will bring your order here.
+                        </p>
+                    ) : (
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-light)' }}>
+                            No location QR scanned; we’ll default to your room.
+                        </p>
+                    )}
+                    {currentLocation && typeof onClearLocation === 'function' && (
+                        <button className="btn btn-secondary" onClick={onClearLocation} style={{ width: 'fit-content' }}>
+                            Clear Location
+                        </button>
+                    )}
+                </div>
+
                 <button 
                     className="btn btn-primary btn-full" 
                     onClick={handlePlaceOrder} 

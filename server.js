@@ -3,6 +3,72 @@ const cors = require('cors');
 const bodyParser = require('body-parser');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
+const bindingStore = require('./db');
+
+const {
+  getGuestFromToken,
+  createOrUpdateBinding,
+  getBindingByDevice,
+  touchBinding,
+  unbindDevice,
+  upsertDeviceLocation,
+  getDeviceLocation,
+  getLocationByToken,
+  getGuestByRoom,
+  getGuestById,
+  saveQrCode,
+  getRecentQrCodes
+} = bindingStore;
+
+function mapGuestRecord(guest) {
+  if (!guest) return null;
+
+  const firstName =
+    guest.first_name ||
+    guest.firstName ||
+    (guest.name ? guest.name.split(' ').slice(0, -1).join(' ') : '') ||
+    '';
+  const lastName =
+    guest.last_name ||
+    guest.lastName ||
+    guest.guest_last_name ||
+    (guest.name ? guest.name.split(' ').slice(-1)[0] : '') ||
+    '';
+  const fallbackName = [firstName, lastName].filter(Boolean).join(' ');
+
+  return {
+    id: guest.id,
+    name: guest.name || fallbackName || guest.guest_name || null,
+    lastName,
+    room: guest.room,
+    email: guest.email || null,
+    phone: guest.phone || null,
+    preferences: guest.preferences || [],
+    language: guest.language || 'en'
+  };
+}
+
+function getGuestFromBinding(binding) {
+  if (!binding) return null;
+  if (binding.guest_id) {
+    const guestRecord = getGuestById(binding.guest_id);
+    if (guestRecord) {
+      return mapGuestRecord({
+        ...guestRecord,
+        name:
+          guestRecord.name ||
+          [guestRecord.first_name, guestRecord.last_name].filter(Boolean).join(' ')
+      });
+    }
+  }
+
+  return mapGuestRecord({
+    id: binding.guest_id,
+    name: binding.guest_name,
+    last_name: binding.guest_last_name,
+    room: binding.room
+  });
+}
 
 const app = express();
 const PORT = process.env.PORT || 3005;
@@ -892,15 +958,179 @@ function calculateOrderTotal(items) {
 // Guest verification
 app.post('/api/guest/verify', (req, res) => {
   const { room, lastName } = req.body;
-  const guest = database.guests.find(g => 
-    g.room === room && g.lastName.toLowerCase() === lastName.toLowerCase()
-  );
-  
-  if (guest) {
-    res.json({ success: true, guest });
-  } else {
-    res.status(404).json({ success: false, message: 'Guest not found' });
+
+  if (!room) {
+    return res.status(400).json({ success: false, message: 'Room number is required' });
   }
+
+  const guestRecord = getGuestByRoom(room);
+  if (!guestRecord) {
+    return res.status(404).json({ success: false, message: 'Guest not found' });
+  }
+
+  if (lastName && guestRecord.last_name && guestRecord.last_name.toLowerCase() !== lastName.toLowerCase()) {
+    return res.status(403).json({ success: false, message: 'Guest verification failed' });
+  }
+
+  res.json({ success: true, guest: mapGuestRecord(guestRecord) });
+});
+
+// Room binding endpoints
+app.post('/api/room/bind', (req, res) => {
+  const { deviceId, token } = req.body;
+  console.log('[ROOM BIND] request', {
+    deviceId,
+    tokenPreview: token ? `${token.slice(0, 12)}...` : null,
+    time: new Date().toISOString()
+  });
+
+  if (!deviceId || !token) {
+    console.warn('[ROOM BIND] missing deviceId or token', { deviceIdPresent: Boolean(deviceId), tokenPresent: Boolean(token) });
+    return res.status(400).json({ success: false, message: 'deviceId and token are required' });
+  }
+
+  const guestFromToken = getGuestFromToken(token);
+  if (!guestFromToken) {
+    console.warn('[ROOM BIND] token did not resolve to guest', { deviceId });
+    return res.status(404).json({ success: false, message: 'No active guest found for this room' });
+  }
+
+  const guestRecord = getGuestByRoom(guestFromToken.room);
+  const guest = guestRecord ? mapGuestRecord(guestRecord) : guestFromToken;
+
+  const binding = createOrUpdateBinding({
+    deviceId,
+    guest: {
+      id: guest.id,
+      room: guest.room,
+      name: guest.name,
+      lastName: guest.lastName
+    }
+  });
+
+  touchBinding(deviceId);
+  console.log('[ROOM BIND] success', {
+    deviceId,
+    room: guest.room,
+    guestId: guest.id,
+    storedBindingId: binding.id,
+    time: new Date().toISOString()
+  });
+
+  res.json({
+    success: true,
+    binding,
+    guest
+  });
+});
+
+app.get('/api/room/bindings/:deviceId', (req, res) => {
+  const { deviceId } = req.params;
+  if (!deviceId) {
+    return res.status(400).json({ success: false, message: 'deviceId is required' });
+  }
+
+  const binding = getBindingByDevice(deviceId);
+  if (!binding) {
+    return res.status(404).json({ success: false, message: 'Binding not found' });
+  }
+
+  touchBinding(deviceId);
+
+  res.json({
+    success: true,
+    binding,
+    guest: getGuestFromBinding(binding)
+  });
+});
+
+app.post('/api/room/unbind', (req, res) => {
+  const { deviceId } = req.body;
+  if (!deviceId) {
+    return res.status(400).json({ success: false, message: 'deviceId is required' });
+  }
+
+  unbindDevice(deviceId);
+  res.json({ success: true });
+});
+
+// QR code endpoints
+app.get('/api/qrcodes', (req, res) => {
+  const limit = Number(req.query.limit) || 50;
+  const qrCodes = getRecentQrCodes(limit);
+
+  res.json({
+    success: true,
+    qrCodes
+  });
+});
+
+app.post('/api/qrcodes', (req, res) => {
+  const { guestName, room, email, token, url } = req.body;
+
+  if (!guestName || !room || !token || !url) {
+    return res.status(400).json({ success: false, message: 'guestName, room, token, and url are required' });
+  }
+
+  const qrCode = saveQrCode({ guestName, room, email, token, url });
+
+  res.json({
+    success: true,
+    qrCode
+  });
+});
+
+// Location tagging endpoints
+app.post('/api/location/tag', (req, res) => {
+  const { deviceId, token } = req.body;
+
+  if (!deviceId || !token) {
+    return res.status(400).json({ success: false, message: 'deviceId and token are required' });
+  }
+
+  const location = getLocationByToken(token);
+  if (!location) {
+    return res.status(404).json({ success: false, message: 'Location not found' });
+  }
+
+  const record = upsertDeviceLocation({
+    deviceId,
+    locationId: location.id,
+    locationLabel: location.label
+  });
+
+  res.json({
+    success: true,
+    location: {
+      id: location.id,
+      label: location.label,
+      description: location.description,
+      type: location.type,
+      zoneId: location.zone_id
+    },
+    scannedAt: record.scanned_at
+  });
+});
+
+app.get('/api/location/device/:deviceId', (req, res) => {
+  const { deviceId } = req.params;
+  if (!deviceId) {
+    return res.status(400).json({ success: false, message: 'deviceId is required' });
+  }
+
+  const record = getDeviceLocation(deviceId);
+  if (!record) {
+    return res.status(404).json({ success: false, message: 'No location recorded for this device' });
+  }
+
+  res.json({
+    success: true,
+    location: {
+      id: record.location_id,
+      label: record.location_label
+    },
+    scannedAt: record.scanned_at
+  });
 });
 
 // ============ MENU ENDPOINTS ============
@@ -963,24 +1193,103 @@ app.get('/api/zones', (req, res) => {
 
 // Create order
 app.post('/api/orders', (req, res) => {
-  const { guestId, items, zoneId, deliveryMethod, scheduledTime, paymentMethod, notes, room, location } = req.body;
+  const {
+    deviceId,
+    guestId: rawGuestId,
+    items,
+    zoneId,
+    deliveryMethod,
+    scheduledTime,
+    paymentMethod,
+    notes,
+    room: rawRoom,
+    location,
+    locationToken
+  } = req.body;
+
+  if (!items || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ success: false, message: 'Order items are required' });
+  }
   
   const orderId = generateOrderId();
   const pricing = calculateOrderTotal(items);
   const zone = database.serviceZones.find(z => z.id === zoneId);
+
+  let binding = null;
+  if (deviceId) {
+    binding = getBindingByDevice(deviceId);
+    if (binding) {
+      touchBinding(deviceId);
+    }
+  }
+
+  if (paymentMethod === 'room' && !binding) {
+    return res.status(403).json({
+      success: false,
+      message: 'Room charge is only available for registered guests'
+    });
+  }
+
+  let guestId = rawGuestId;
+  let room = rawRoom;
+  let guestDetails = null;
+
+  if (binding) {
+    guestDetails = getGuestFromBinding(binding);
+    guestId = binding.guest_id || guestDetails?.id || guestId;
+    room = binding.room || guestDetails?.room || room;
+  }
+
+  const isGuestOrder = Boolean(binding && room);
+
+  if (paymentMethod === 'room' && !room) {
+    return res.status(400).json({
+      success: false,
+      message: 'Room binding is required for room charge'
+    });
+  }
+
+  let resolvedLocation = null;
+  if (location && (location.id || location.label)) {
+    resolvedLocation = location;
+  } else if (locationToken) {
+    const locationRecord = getLocationByToken(locationToken);
+    if (locationRecord) {
+      resolvedLocation = {
+        id: locationRecord.id,
+        label: locationRecord.label,
+        description: locationRecord.description,
+        type: locationRecord.type,
+        zoneId: locationRecord.zone_id
+      };
+    }
+  }
+
+  if (!resolvedLocation && deviceId) {
+    const storedLocation = getDeviceLocation(deviceId);
+    if (storedLocation) {
+      resolvedLocation = {
+        id: storedLocation.location_id,
+        label: storedLocation.location_label,
+        scannedAt: storedLocation.scanned_at
+      };
+    }
+  }
   
   const order = {
     id: orderId,
     guestId,
+    guestName: guestDetails?.name || null,
     room,
     items,
     zoneId,
     zoneName: zone?.name || 'Room Service',
-    location,
+    location: resolvedLocation,
     deliveryMethod,
     scheduledTime: scheduledTime || 'ASAP',
     paymentMethod,
     notes,
+    customerType: isGuestOrder ? 'guest' : 'walk_in',
     ...pricing,
     status: 'pending',
     statusHistory: [
@@ -996,7 +1305,11 @@ app.post('/api/orders', (req, res) => {
   // Simulate status progression
   setTimeout(() => {
     order.status = 'confirmed';
-    order.statusHistory.push({ status: 'confirmed', time: new Date().toISOString(), note: 'Kitchen confirmed' });
+    order.statusHistory.push({
+      status: 'confirmed',
+      time: new Date().toISOString(),
+      note: 'Kitchen confirmed'
+    });
     order.updatedAt = new Date().toISOString();
   }, 3000);
   

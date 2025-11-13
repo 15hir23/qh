@@ -1,95 +1,163 @@
-# QHop - Advanced Hospitality Management Platform
+# 🏨 QHOP - Advanced Hospitality Management Platform
 
-QHop is a comprehensive digital hospitality experience system that enables guests to browse menus, place orders, make payments, and book facilities—all from their own devices without downloading an app. It combines digital ordering, outdoor service management, and facility booking in a single seamless platform for hotels, resorts, and hospitality venues.
+<div align="center">
 
-## 🚀 Features
+**A comprehensive digital hospitality experience system for hotels, resorts, and hospitality venues**
 
-### Core Digital Ordering & Guest Experience
+[![Node.js](https://img.shields.io/badge/Node.js-18+-green.svg)](https://nodejs.org/)
+[![Express](https://img.shields.io/badge/Express-4.18-blue.svg)](https://expressjs.com/)
+[![React](https://img.shields.io/badge/React-18-61dafb.svg)](https://reactjs.org/)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Guest Features**
-- **App-free access** via QR code or shortlink
-- **Multilingual interface** with auto language detection
-- **Menu browsing** with time-based scheduling (breakfast/lunch/dinner)
-- **Product filtering** for allergens, dietary preferences, etc.
-- **Add-ons and combo upselling** options
-- **Display of allergen and nutritional data**
-- **Secure payment** via cards, Apple Pay, or Google Pay
-- **"Call a waiter" / request assistance** button
-- **Real-time order updates** (e.g., preparation time, on-the-way status)
+[Features](#-features) • [Quick Start](#-quick-start) • [Documentation](#-documentation) • [API Reference](#-api-reference)
 
-**Admin Features**
-- **Real-time order dashboard**
-- **Menu builder** with scheduling and availability control
-- **Sales and usage analytics**
-- **Stock and item availability tracking**
-- **Role-based staff access control**
-- **Integration with POS/PMS systems** (Stripe payment processing)
+</div>
 
-### Outdoor and Location-Aware Ordering
+---
 
-**Guest Features**
-- **Service coverage** for poolside, beach, and garden zones
-- **Location-based guest check-in** (GPS or Wi-Fi)
-- **Dynamic menus** that adjust by area
-- **NFC/QR-enabled smart seat or table tagging**
-- **Optional live location sharing** for delivery tracking
-- **Push/SMS notifications** (e.g., "Your order is on the way")
+## 📋 Table of Contents
 
-**Admin Features**
-- **Define and manage service zones** (geofenced areas)
-- **Live tracking of delivery staff**
-- **Automated order routing** by zone or service area
-- **Heatmaps showing location-based demand**
-- **Inventory monitoring per service area**
+- [Overview](#-overview)
+- [Features](#-features)
+- [Technology Stack](#-technology-stack)
+- [Quick Start](#-quick-start)
+- [Project Structure](#-project-structure)
+- [Usage Guide](#-usage-guide)
+- [API Reference](#-api-reference)
+- [Payment Integration](#-payment-integration)
+- [Internationalization](#-internationalization)
+- [Admin Dashboard](#-admin-dashboard)
+- [Contributing](#-contributing)
+- [License](#-license)
 
-### Facility Booking and Scheduling
+---
 
-**Guest Features**
-- **Browse and book** spa sessions, salon services, gym classes, or sports facilities
-- **Real-time slot availability**
-- **Mobile-based booking management** (reschedule/cancel)
-- **Automated reminders and notifications**
+## 🎯 Overview
 
-**Admin Features**
-- **Staff and facility calendar management**
-- **Booking conflict prevention**
-- **Cross-service upselling** (e.g., spa + retail product bundle)
-- **Integration with external scheduling systems**
-- **Automated staff allocation and shift logic**
+QHOP is a modern, app-free hospitality platform that enables guests to order room service, book facilities (spa, restaurant, gym), and manage their entire hotel experience directly from their mobile device—no app download required. Accessible via QR code scan or shortlink, QHOP provides a seamless, multilingual experience with real-time order tracking, live delivery updates, and integrated payment processing.
+
+### Key Highlights
+
+- 🚀 **Zero App Installation** - Works directly in browser via QR code
+- 🌍 **Multilingual Support** - Auto-detects language with manual override
+- 💳 **Multiple Payment Options** - Google Pay, Charge to Room, Pay on Site
+- 📍 **Live Tracking** - Real-time order and delivery tracking with maps
+- 📅 **Smart Bookings** - Calendar integration, therapist selection, upsells
+- 🎨 **Modern UI** - Beautiful animations, responsive design, glassmorphism effects
+- 📊 **Admin Dashboard** - Comprehensive management and analytics
+
+---
+
+## ✨ Features
+
+### 🍽️ Room Service Ordering
+
+- **Time-Based Menus** - Breakfast, Lunch, Dinner, Drinks, Desserts with automatic scheduling
+- **Smart Filtering** - Allergen filters, dietary preferences, dietary restrictions
+- **Add-ons & Upsells** - Customize orders with add-ons and combo options
+- **Scheduled Orders** - Order now or schedule for later within service hours
+- **Delivery Options** - Leave at door or deliver to room
+- **Live Order Tracking** - Real-time status updates with ETA countdown
+- **Order History** - View past orders with detailed information
+
+### 📅 Facility Bookings
+
+#### Spa & Wellness
+- Browse spa services with detailed descriptions
+- Therapist selection (optional)
+- Upsells (aromatherapy, hot stone therapy, scalp massage)
+- Notes field for injuries/medical information
+- Consent checkbox for terms & conditions
+- Cancellation policy display
+- Payment options: Pay on Site, Deposit (50%), Full Payment, Charge to Room
+
+#### Restaurant Reservations
+- Table availability in real-time
+- Party size selection
+- Special occasion options
+- Dietary restrictions and special requests
+- Payment options: Pay on Site, Charge to Room, Pay in Advance
+
+#### Gym & Fitness Classes
+- Class schedules and availability
+- Instructor information
+- Capacity limits
+- Fitness level notes
+- Payment options: Pay on Site, Charge to Room, Pay in Advance
+
+### 💳 Payment Processing
+
+- **Google Pay** - One-tap payment processing
+- **Charge to Room** - Direct billing to guest room
+- **Pay on Site** - No upfront payment required
+- **Pay in Advance** - Secure advance payment for bookings
+- **Deposit Options** - 50% deposit for spa bookings
+- **Payment Confirmation** - Instant payment processing with error handling
+
+### 📍 Location & Tracking
+
+- **Live Delivery Tracking** - Real-time map updates showing delivery vehicle location
+- **Location Display** - Map view for booking locations
+- **Get Directions** - One-click directions to booking locations
+- **Zone-Based Service** - Location-aware ordering for poolside, beach, garden areas
+
+### 💬 Support & Communication
+
+- **Support Chat** - In-app chat with order selection
+- **Call Support** - One-click phone support
+- **Request Assistance** - General assistance requests
+- **Order-Specific Help** - Context-aware support for specific orders
+
+### 📅 Calendar Integration
+
+- **iCal Download** - Add bookings to Apple Calendar, Outlook
+- **Google Calendar** - Direct integration with Google Calendar
+- **Booking Tickets** - Downloadable booking confirmation tickets
+- **Event Details** - Complete booking information in calendar events
+
+### 🎨 User Experience
+
+- **Welcome Splash** - Personalized welcome screen with guest name and room
+- **Smooth Animations** - Beautiful transitions and hover effects
+- **Responsive Design** - Optimized for mobile, tablet, and desktop
+- **Dark Mode Ready** - Modern color scheme with CSS variables
+- **Accessibility** - Screen reader support, keyboard navigation
+
+---
 
 ## 🛠️ Technology Stack
 
-- **Frontend**: React 18, JSX, CSS3 with modern animations
-- **Backend**: Node.js, Express.js
-- **Icons**: Iconify (modern, scalable icons)
-- **Payments**: Stripe integration with fallback options
-- **Database**: In-memory JSON store (production-ready for external DB)
-- **Real-time**: WebSocket support for live updates
-- **Mobile**: Progressive Web App (PWA) features
+### Frontend
+- **React 18** - Modern UI library with hooks
+- **JSX** - Component-based architecture
+- **CSS3** - Modern styling with animations, gradients, glassmorphism
+- **Iconify** - Scalable icon library
+- **Leaflet/OpenStreetMap** - Map integration (no API key required)
 
-## 📁 Project Structure
+### Backend
+- **Node.js** - Server runtime
+- **Express.js** - Web framework
+- **CORS** - Cross-origin resource sharing
+- **Body Parser** - Request parsing middleware
 
-```
-QHOP-PROJ/
-├── server.js              # Express server with API endpoints
-├── package.json           # Dependencies and scripts
-├── public/
-│   ├── index.html         # Main guest app
-│   ├── admin.html         # Admin dashboard (separate route)
-│   ├── App.jsx            # Main React application
-│   ├── Admin.jsx          # Admin panel component
-│   ├── config.js          # App configuration and translations
-│   ├── features.jsx       # Shared UI components and icons
-│   └── styles.css         # Global styles and animations
-├── README.md              # This file
-└── qr-generator.js        # QR code generation utility
-```
+### Utilities
+- **Payment Utils** - Google Pay integration
+- **Map Utils** - Location services and delivery tracking
+- **Calendar Utils** - iCal and Google Calendar generation
+- **Data Storage** - LocalStorage and JSON-based persistence
+
+### Development Tools
+- **UUID** - Unique identifier generation
+- **Express Static** - Static file serving
+
+---
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js 16+
-- npm or yarn
+
+- **Node.js** 16+ ([Download](https://nodejs.org/))
+- **npm** or **yarn** package manager
 
 ### Installation
 
@@ -109,134 +177,409 @@ QHOP-PROJ/
    npm start
    ```
 
-4. **Open in browser**
-   - Guest app: http://localhost:3000
-   - Admin dashboard: http://localhost:3000/admin
+4. **Access the application**
+   - **Guest App**: http://localhost:3005
+   - **Admin Dashboard**: http://localhost:3005/admin
 
-## 📱 Usage
+### Default Credentials
 
-### For Guests
-
-1. **Scan QR Code** or visit the hotel's shortlink
-2. **Language Selection** (optional) - Auto-detects browser language
-3. **Browse Services** - Choose from food ordering, spa bookings, gym classes, etc.
-4. **Place Orders/Bookings** - Real-time availability and instant confirmation
-5. **Track Orders** - Live status updates and delivery tracking
-6. **Request Assistance** - Call staff for help with any needs
-
-### For Staff/Admin
-
-1. **Access Admin Dashboard** at `/admin`
-2. **Authenticate** with admin code (default: `admin123`)
-3. **Monitor Orders** - Real-time order management and status updates
-4. **Manage Bookings** - View and manage facility reservations
-5. **Handle Assistance Requests** - Respond to guest needs
-6. **View Analytics** - Sales data and usage statistics
-
-## 🎨 Design Features
-
-- **Modern UI**: Curved cards, glassmorphism effects, smooth animations
-- **Responsive Design**: Optimized for mobile and desktop
-- **Accessibility**: Screen reader support, keyboard navigation
-- **Progressive Enhancement**: Works without JavaScript for basic functionality
-- **Performance**: Lazy loading, optimized images, efficient re-renders
-
-## 🔧 API Endpoints
-
-### Guest Endpoints
-- `GET /api/categories` - Get menu categories
-- `GET /api/menu-items` - Get menu items with filters
-- `POST /api/orders` - Create new order
-- `GET /api/orders/:id` - Get order details
-- `PATCH /api/orders/:id/status` - Update order status
-- `GET /api/spa/services` - Get spa services
-- `POST /api/bookings` - Create booking
-- `POST /api/assistance/request` - Request assistance
-
-### Admin Endpoints
-- `POST /api/admin/verify` - Admin authentication
-- `GET /api/admin/stats` - Dashboard statistics
-- `GET /api/orders` - List all orders
-- `GET /api/bookings` - List all bookings
-
-## 🔐 Security Features
-
-- **Guest Verification**: Room number + last name authentication
-- **Admin Access Control**: Code-based authentication
-- **Payment Security**: Stripe PCI compliance
-- **Data Encryption**: HTTPS everywhere
-- **Input Validation**: Server-side validation on all inputs
-- **Rate Limiting**: Prevents abuse and spam
-
-## 🌐 Internationalization
-
-Supports multiple languages:
-- English (en)
-- Spanish (es)
-- French (fr)
-- Arabic (ar)
-- German (de)
-
-Auto-detects browser language with manual override option.
-
-## 📊 Real-time Features
-
-- **Live Order Tracking**: Status updates every 3 seconds
-- **Push Notifications**: Browser notifications for order updates
-- **Admin Dashboard**: Auto-refreshing statistics and order lists
-- **Location Services**: GPS-based zone detection
-- **Scheduled Reminders**: Automatic notifications for bookings
-
-## 🛒 Payment Integration
-
-- **Stripe Integration**: Secure payment processing
-- **Multiple Methods**: Credit cards, Apple Pay, Google Pay
-- **Room Charging**: Direct billing to guest room
-- **Split Payments**: Support for multiple payment methods
-- **Refunds**: Automated refund processing
-
-## 📱 PWA Features
-
-- **Installable**: Add to home screen on mobile devices
-- **Offline Support**: Basic functionality works offline
-- **Push Notifications**: Real-time updates even when app is closed
-- **Responsive**: Adapts to any screen size
-- **Fast Loading**: Optimized for mobile networks
-
-## 🧪 Testing
-
-Run tests with:
-```bash
-npm test
-```
-
-## 📝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests for new features
-5. Submit a pull request
-
-## 📄 License
-
-MIT License - see LICENSE file for details.
-
-## 🆘 Support
-
-For support, email support@qhop.com or create an issue in the repository.
-
-## 🚀 Future Enhancements
-
-- [ ] Loyalty program integration
-- [ ] Advanced analytics dashboard
-- [ ] Multi-property support
-- [ ] Third-party integrations (PMS, POS)
-- [ ] Advanced customization options
-- [ ] Mobile apps (iOS/Android)
-- [ ] Voice ordering support
-- [ ] AI-powered recommendations
+- **Admin Code**: `admin123` (configurable in `server.js`)
+- **Test Guest**: Room `512`, Last Name `Victoria`
 
 ---
 
-**QHop** - Transforming hospitality through technology. Making every guest experience exceptional.
+## 📁 Project Structure
+
+```
+QHOP-PROJ/
+├── server.js                 # Express server with API endpoints
+├── package.json              # Dependencies and scripts
+├── README.md                 # This file
+├── IMPLEMENTATION_STATUS.md  # Feature implementation status
+├── PAYMENT_MAP_SETUP.md      # Payment and map setup guide
+│
+├── public/                   # Frontend files
+│   ├── index.html           # Main guest application entry point
+│   ├── admin.html           # Admin dashboard entry point
+│   ├── App.jsx              # Main React application component
+│   ├── Admin.jsx            # Admin panel component
+│   ├── config.js            # App configuration and translations
+│   ├── styles.css           # Global styles and animations
+│   │
+│   ├── payment-utils.js     # Payment processing utilities
+│   ├── map-utils.js         # Map and location utilities
+│   ├── calendar-utils.js    # Calendar integration utilities
+│   ├── data-storage.js      # Data persistence utilities
+│   ├── qr-generator.js      # QR code generation
+│   │
+│   └── image/              # Image assets
+│       ├── Roomservice.png
+│       ├── restaurant.png
+│       ├── spawellness.png
+│       ├── spawellblur.png
+│       ├── gym.png
+│       ├── callassist.png
+│       └── bg.png
+│
+└── node_modules/           # Dependencies (auto-generated)
+```
+
+---
+
+## 📖 Usage Guide
+
+### For Guests
+
+#### 1. **Access the Platform**
+   - Scan QR code provided by hotel
+   - Or visit the hotel's shortlink
+   - Welcome splash screen appears with your name and room number
+
+#### 2. **Order Room Service**
+   - Browse menus by time (Breakfast, Lunch, Dinner, etc.)
+   - Select items and customize with add-ons
+   - Add special instructions
+   - Review cart and select delivery method
+   - Choose payment: Charge to Room or Pay in Advance (Google Pay)
+   - Track order in real-time with live map updates
+
+#### 3. **Book Facilities**
+   - **Spa**: Select service → Choose date/time → Select therapist → Add notes → Choose payment
+   - **Restaurant**: Select restaurant → Choose date/time → Party size → Special requests → Payment
+   - **Gym**: Select class → Choose date/time → Add notes → Payment
+
+#### 4. **Manage Bookings**
+   - View all bookings in "My Bookings"
+   - Download iCal or add to Google Calendar
+   - Download booking tickets
+   - View booking details and location map
+
+#### 5. **Get Support**
+   - Click "Need Help?" in header
+   - Choose Call Support or Chat Support
+   - Select order for context-aware help
+   - Chat with support team
+
+### For Administrators
+
+#### 1. **Access Admin Dashboard**
+   - Navigate to `/admin`
+   - Enter admin code (default: `admin123`)
+
+#### 2. **Manage Orders**
+   - View all orders in real-time
+   - Update order status
+   - View order details and customer information
+   - Cancel orders if needed
+
+#### 3. **Manage Bookings**
+   - View all bookings across services
+   - Filter by status, date, service type
+   - Update booking status
+   - View booking details
+
+#### 4. **Menu Management**
+   - Add/edit/delete menu items
+   - Set menu schedules (breakfast, lunch, dinner)
+   - Configure add-ons and pricing
+   - Manage categories
+
+#### 5. **Generate QR Codes**
+   - Generate QR codes for guests
+   - Customize QR code data
+   - Download QR codes
+
+---
+
+## 🔌 API Reference
+
+### Guest Endpoints
+
+#### Orders
+- `GET /api/orders` - Get orders for current guest
+- `POST /api/orders` - Create new order
+- `GET /api/orders/:id` - Get order details
+- `DELETE /api/orders/:id` - Cancel order
+
+#### Bookings
+- `GET /api/bookings` - Get bookings for current guest
+- `POST /api/bookings` - Create new booking
+- `GET /api/spa/services` - Get spa services
+- `GET /api/spa/availability/:serviceId/:date` - Get availability
+- `GET /api/spa/therapists` - Get available therapists
+
+#### Menu
+- `GET /api/categories` - Get menu categories
+- `GET /api/menu-items` - Get menu items
+- `GET /api/zones` - Get service zones
+- `GET /api/add-ons` - Get add-on options
+
+#### Payment
+- `POST /api/payments/google-pay/process` - Process Google Pay payment
+
+### Admin Endpoints
+
+- `POST /api/admin/verify` - Admin authentication
+- `GET /api/admin/stats` - Dashboard statistics
+- `GET /api/admin/menu-items` - Manage menu items
+- `GET /api/admin/bookings` - View all bookings
+
+---
+
+## 💳 Payment Integration
+
+### Supported Payment Methods
+
+1. **Google Pay** ✅
+   - One-tap payment processing
+   - Automatic availability detection
+   - Secure payment handling
+
+2. **Charge to Room** ✅
+   - Direct billing to guest room
+   - No payment processing required
+   - Instant confirmation
+
+3. **Pay on Site** ✅
+   - No upfront payment
+   - Pay at reception/service location
+   - Available for bookings
+
+4. **Pay in Advance** ✅
+   - Secure advance payment
+   - Available for orders and bookings
+   - Google Pay integration
+
+### Payment Flow
+
+1. User selects payment method
+2. If Google Pay: Payment processing initiated
+3. Payment confirmation received
+4. Order/booking confirmed
+5. Receipt generated
+
+**Note**: Payment endpoints currently use mock responses for demo purposes. For production, integrate with actual payment gateways.
+
+---
+
+## 🌐 Internationalization
+
+### Supported Languages
+
+- 🇺🇸 **English** (en) - Default
+- 🇪🇸 **Spanish** (es)
+- 🇫🇷 **French** (fr)
+- 🇸🇦 **Arabic** (ar)
+- 🇩🇪 **German** (de)
+
+### Language Features
+
+- **Auto-detection** - Detects browser language automatically
+- **Manual Override** - Language switcher in header
+- **Persistent** - Language preference saved in localStorage
+- **Complete Coverage** - All UI elements translated
+
+---
+
+## 👨‍💼 Admin Dashboard
+
+### Features
+
+- **Real-time Order Management** - View and update orders instantly
+- **Booking Management** - Manage all facility bookings
+- **Menu Builder** - Create and edit menu items
+- **Stock Management** - Track inventory and availability
+- **Analytics Dashboard** - View sales and usage statistics
+- **QR Code Generator** - Generate guest QR codes
+- **User Management** - View guest information
+
+### Access
+
+Navigate to `/admin` and enter admin code.
+
+---
+
+## 🎨 Design Features
+
+### UI/UX Highlights
+
+- **Modern Card Design** - Rounded corners, shadows, gradients
+- **Smooth Animations** - Fade-ins, slide-ins, hover effects
+- **Glassmorphism** - Frosted glass effects on modals
+- **Responsive Grid** - Adaptive layouts for all screen sizes
+- **Color-Coded Services** - Visual distinction between service types
+- **Loading States** - Smooth loading indicators
+- **Error Handling** - User-friendly error messages
+
+### Mobile Optimization
+
+- **Touch-Friendly** - Large tap targets
+- **Curved Edges** - Rounded corners on mobile modals
+- **Swipe Gestures** - Natural mobile interactions
+- **Fast Loading** - Optimized for mobile networks
+- **Offline Support** - Basic functionality works offline
+
+---
+
+## 🔒 Security Features
+
+- **Guest Verification** - Room number + last name authentication
+- **Admin Access Control** - Code-based authentication
+- **Input Validation** - Server-side validation on all inputs
+- **XSS Protection** - Sanitized user inputs
+- **HTTPS Ready** - Secure connection support
+- **Payment Security** - Secure payment processing
+
+---
+
+## 📊 Real-time Features
+
+- **Live Order Tracking** - Status updates every 3 seconds
+- **Delivery Tracking** - Real-time map updates showing delivery location
+- **Order Status Timeline** - Visual progress indicator
+- **ETA Countdown** - Live countdown timer
+- **Admin Dashboard** - Auto-refreshing statistics
+- **Push Notifications** - Browser notifications (ready for implementation)
+
+---
+
+## 🧪 Testing
+
+### Manual Testing
+
+1. **Order Flow**
+   - Place an order
+   - Track order status
+   - Test payment processing
+   - Verify order completion
+
+2. **Booking Flow**
+   - Create spa booking
+   - Create restaurant reservation
+   - Create gym booking
+   - Test calendar integration
+
+3. **Payment Flow**
+   - Test Google Pay
+   - Test Charge to Room
+   - Test Pay on Site
+   - Verify payment confirmation
+
+### Test Data
+
+- **Guest**: Room `512`, Last Name `Victoria`
+- **Admin Code**: `admin123`
+
+---
+
+## 🚀 Deployment
+
+### Production Checklist
+
+- [ ] Update payment API keys
+- [ ] Configure environment variables
+- [ ] Set up HTTPS/SSL
+- [ ] Configure database (replace in-memory storage)
+- [ ] Set up monitoring and logging
+- [ ] Configure backup system
+- [ ] Test all payment flows
+- [ ] Verify all API endpoints
+
+### Environment Variables
+
+```env
+PORT=3005
+NODE_ENV=production
+GOOGLE_PAY_MERCHANT_ID=your_merchant_id
+```
+
+---
+
+## 📝 Contributing
+
+We welcome contributions! Please follow these steps:
+
+1. **Fork the repository**
+2. **Create a feature branch** (`git checkout -b feature/amazing-feature`)
+3. **Make your changes**
+4. **Commit your changes** (`git commit -m 'Add amazing feature'`)
+5. **Push to the branch** (`git push origin feature/amazing-feature`)
+6. **Open a Pull Request**
+
+### Code Style
+
+- Use consistent indentation (2 spaces)
+- Follow React best practices
+- Add comments for complex logic
+- Keep components modular and reusable
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
+
+---
+
+## 🆘 Support
+
+### Getting Help
+
+- **Documentation**: Check `IMPLEMENTATION_STATUS.md` for feature status
+- **Issues**: Create an issue in the repository
+- **Email**: support@qhop.com
+
+### Common Issues
+
+**Payment not working?**
+- Check browser console for errors
+- Verify Google Pay is available in your browser
+- Check network connectivity
+
+**Orders not showing?**
+- Verify guest room number and last name
+- Check browser localStorage
+- Refresh the page
+
+**Admin dashboard not loading?**
+- Verify admin code is correct
+- Check server is running
+- Clear browser cache
+
+---
+
+## 🗺️ Roadmap
+
+### Upcoming Features
+
+- [ ] **Push Notifications** - Real-time browser notifications
+- [ ] **Loyalty Program** - Points and rewards system
+- [ ] **Advanced Analytics** - Detailed reporting and insights
+- [ ] **Multi-Property Support** - Manage multiple locations
+- [ ] **PMS Integration** - Connect with Property Management Systems
+- [ ] **POS Integration** - Connect with Point of Sale systems
+- [ ] **Mobile Apps** - Native iOS and Android apps
+- [ ] **Voice Ordering** - Voice-activated ordering
+- [ ] **AI Recommendations** - Personalized recommendations
+
+---
+
+## 🙏 Acknowledgments
+
+- **React Team** - For the amazing React framework
+- **Express.js** - For the robust web framework
+- **OpenStreetMap** - For free map tiles
+- **Iconify** - For beautiful icons
+- **All Contributors** - For their valuable contributions
+
+---
+
+<div align="center">
+
+**Made with ❤️ for the hospitality industry**
+
+**QHOP** - Transforming hospitality through technology
+
+[Website](https://qhop.com) • [Documentation](#) • [Support](#-support)
+
+</div>

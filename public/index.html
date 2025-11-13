@@ -1,6 +1,27 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <script>
+        (function ensureDeviceId() {
+            try {
+                const storageKey = 'device-id';
+                let id = localStorage.getItem(storageKey);
+                if (!id) {
+                    const generated = (window.crypto && window.crypto.randomUUID)
+                        ? window.crypto.randomUUID()
+                        : `device-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+                    localStorage.setItem(storageKey, generated);
+                    id = generated;
+                    console.log('[PRELOAD] generated deviceId', id);
+                } else {
+                    console.log('[PRELOAD] using stored deviceId', id);
+                }
+                window.__DEVICE_ID__ = id;
+            } catch (error) {
+                console.warn('[PRELOAD] failed to initialise deviceId', error);
+            }
+        })();
+    </script>
     <style>
 
 /* Order Tracking Timeline */

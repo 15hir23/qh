@@ -1,7 +1,40 @@
 // QR Code Generator - Admin Tool for Creating Guest QR Codes
 // Add this to your project as a new file: qr-generator.js
 
-const { useState } = React;
+const { useState, useEffect } = React;
+
+async function fetchQrHistory(setHistory, setLoadingHistory) {
+    setLoadingHistory(true);
+    try {
+        const response = await fetch('/api/qrcodes');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (data?.success && Array.isArray(data.qrCodes)) {
+            setHistory(data.qrCodes);
+        }
+    } catch (error) {
+        console.error('Failed to load QR code history:', error);
+    } finally {
+        setLoadingHistory(false);
+    }
+}
+
+async function saveQrToBackend(qr) {
+    try {
+        console.log('[QR GENERATOR] saving QR to backend', { guestName: qr.guestName, room: qr.room });
+        const response = await fetch('/api/qrcodes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(qr)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        console.log('[QR GENERATOR] save response received');
+        return await response.json();
+    } catch (error) {
+        console.error('Failed to save QR code:', error);
+        throw error;
+    }
+}
 
 function QRCodeGenerator({ onClose }) {
     const [guestName, setGuestName] = useState('');
@@ -9,6 +42,12 @@ function QRCodeGenerator({ onClose }) {
     const [email, setEmail] = useState('');
     const [qrCode, setQrCode] = useState(null);
     const [loading, setLoading] = useState(false);
+    const [history, setHistory] = useState([]);
+    const [loadingHistory, setLoadingHistory] = useState(false);
+
+    useEffect(() => {
+        fetchQrHistory(setHistory, setLoadingHistory);
+    }, []);
 
     const generateQRCode = async () => {
         setLoading(true);
@@ -29,6 +68,24 @@ function QRCodeGenerator({ onClose }) {
         // Generate QR code image using free API
         const qrCodeDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(deepLink)}`;
         
+        const payload = {
+            guestName,
+            room: roomNumber,
+            email,
+            token: guestData.token,
+            url: deepLink
+        };
+
+        try {
+            const saveResponse = await saveQrToBackend(payload);
+            if (saveResponse?.success && saveResponse.qrCode) {
+                console.log('[QR GENERATOR] appended new history entry', saveResponse.qrCode);
+                setHistory(prev => [saveResponse.qrCode, ...prev]);
+            }
+        } catch (error) {
+            alert('Failed to save QR code record. The QR image was still generated.');
+        }
+
         setQrCode({ url: deepLink, image: qrCodeDataUrl, guestData });
         setLoading(false);
     };
@@ -124,6 +181,57 @@ function QRCodeGenerator({ onClose }) {
         const body = `Dear ${qrCode.guestData.name},\n\nWelcome to Elmshire Hotel!\n\nYour room service QR code: ${qrCode.url}\n\nScan the QR code in your room or click the link above to access all hotel services.\n\nEnjoy your stay!\n\nElmshire Hotel Team`;
         
         window.location.href = `mailto:${qrCode.guestData.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    };
+
+    const renderHistory = () => {
+        if (loadingHistory) {
+            return <p style={{ marginTop: '1rem', color: 'var(--text-light)' }}>Loading recent QR codes…</p>;
+        }
+
+        if (!history || history.length === 0) {
+            return <p style={{ marginTop: '1rem', color: 'var(--text-light)' }}>No QR codes generated yet.</p>;
+        }
+
+        return (
+            <div className="card" style={{ marginTop: '1.5rem', maxHeight: '250px', overflowY: 'auto' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                    <h4 style={{ margin: 0 }}>Recent QR Codes</h4>
+                    <button
+                        className="btn btn-secondary"
+                        style={{ padding: '0.25rem 0.75rem', fontSize: '0.8rem' }}
+                        onClick={() => fetchQrHistory(setHistory, setLoadingHistory)}
+                    >
+                        Refresh
+                    </button>
+                </div>
+                <div style={{ display: 'grid', gap: '0.75rem' }}>
+                    {history.map(qr => (
+                        <div key={qr.id} style={{ borderBottom: '1px solid var(--border)', paddingBottom: '0.75rem' }}>
+                            <div style={{ fontWeight: '600' }}>{qr.guest_name} • Room {qr.room}</div>
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-light)' }}>
+                                Generated {new Date(qr.created_at).toLocaleString()}
+                            </div>
+                            <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem' }}>
+                                <button
+                                    className="btn btn-secondary"
+                                    style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                                    onClick={() => window.open(qr.url, '_blank')}
+                                >
+                                    Open Link
+                                </button>
+                                <button
+                                    className="btn btn-secondary"
+                                    style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                                    onClick={() => navigator.clipboard.writeText(qr.url)}
+                                >
+                                    Copy Link
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
     };
 
     return (
@@ -252,6 +360,7 @@ function QRCodeGenerator({ onClose }) {
                             </div>
                         </>
                     )}
+                    {renderHistory()}
                 </div>
             </div>
         </div>
