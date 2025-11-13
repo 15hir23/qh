@@ -4700,9 +4700,16 @@ function AssistanceScreen({ setScreen, guest, selectedZone, onRequest, language 
     const [requestType, setRequestType] = useState('');
     const [details, setDetails] = useState('');
     const [submitted, setSubmitted] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
 
     async function handleSubmit() {
-        await onRequest(requestType, details);
+        if (submitting) return;
+        setSubmitting(true);
+        const result = await onRequest(requestType, details);
+        if (!result) {
+            setSubmitting(false);
+            return;
+        }
         setSubmitted(true);
         setTimeout(() => setScreen('home'), 3000);
     }
@@ -4753,8 +4760,8 @@ function AssistanceScreen({ setScreen, guest, selectedZone, onRequest, language 
                         placeholder="Please describe your request..."
                     />
                 </div>
-                <button className="btn btn-primary btn-full" onClick={handleSubmit} disabled={!requestType}>
-                    {t('requestAssistance', language)}
+                <button className="btn btn-primary btn-full" onClick={handleSubmit} disabled={!requestType || submitting}>
+                    {submitting ? 'Requesting…' : t('requestAssistance', language)}
                 </button>
             </div>
         </>
