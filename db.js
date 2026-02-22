@@ -202,6 +202,17 @@ function getBindingByDevice(deviceId) {
     return db.prepare('SELECT * FROM room_bindings WHERE device_id = ? AND active = 1').get(deviceId);
 }
 
+function getActiveRoomBindings(limit = 100) {
+    const safeLimit = Number.isFinite(Number(limit)) ? Number(limit) : 100;
+    return db.prepare(`
+        SELECT id, device_id, room, guest_id, guest_name, guest_last_name, bound_at, last_seen, expires_at, active
+        FROM room_bindings
+        WHERE active = 1
+        ORDER BY datetime(last_seen) DESC
+        LIMIT ?
+    `).all(Math.max(1, Math.min(safeLimit, 500)));
+}
+
 function touchBinding(deviceId) {
     const now = new Date().toISOString();
     db.prepare(`
@@ -361,6 +372,7 @@ module.exports = {
     getGuestFromToken,
     createOrUpdateBinding,
     getBindingByDevice,
+    getActiveRoomBindings,
     touchBinding,
     unbindDevice,
     upsertDeviceLocation,
@@ -370,6 +382,5 @@ module.exports = {
     getRecentQrCodes,
     db
 };
-
 
 

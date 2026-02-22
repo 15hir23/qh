@@ -56,9 +56,14 @@ The Q-Hop guest experience now relies on device-level bindings and location tags
 | `POST /api/room/bind` | Bind a device to a room using a guest QR token. |
 | `GET /api/room/bindings/:deviceId` | Fetch the active binding for a device. |
 | `POST /api/room/unbind` | Manually revoke a binding. |
+| `GET /api/admin/room-bindings` | Admin list of active room bindings (demo/visibility). |
 | `POST /api/location/tag` | Save latest location QR scan for a device. |
 | `GET /api/location/device/:deviceId` | Retrieve latest tagged location. |
 | `POST /api/orders` | Create order; enforces binding for room charges and attaches location metadata. |
 
 Refer to `server.js` and `public/App.jsx` for exact implementation details. This document should live alongside other documentation in the `docs/` directory to keep documentation grouped as requested.
 
+### 8. Showcase Route
+- UI walkthrough page: `/admin/room-binding`
+- File: `public/room-binding-showcase.html`
+- Purpose: runs bind/get/unbind calls, opens guest UI with `?guest=<token>`, and shows live backend rows from `room_bindings`.

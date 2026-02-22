@@ -9,6 +9,7 @@ const {
   getGuestFromToken,
   createOrUpdateBinding,
   getBindingByDevice,
+  getActiveRoomBindings,
   touchBinding,
   unbindDevice,
   upsertDeviceLocation,
@@ -81,6 +82,10 @@ app.use(express.static('public'));
 // Serve admin page
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+app.get('/admin/room-binding', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'room-binding-showcase.html'));
 });
 
 // Advanced Database with more features
@@ -1639,6 +1644,16 @@ app.get('/api/admin/stats', (req, res) => {
   };
   
   res.json(stats);
+});
+
+app.get('/api/admin/room-bindings', (req, res) => {
+  const limit = Number(req.query.limit) || 100;
+  const bindings = getActiveRoomBindings(limit);
+  res.json({
+    success: true,
+    count: bindings.length,
+    bindings
+  });
 });
 
 // Admin - Get all menu items

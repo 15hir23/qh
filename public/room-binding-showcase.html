@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QHop Room Binding Showcase</title>
+  <style>
+    :root {
+      --bg: #f2f6ff;
+      --panel: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --line: #dbe3f0;
+      --accent: #0b6bcb;
+      --accent-2: #1f8a70;
+      --danger: #b42318;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Inter", "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 10% 0%, #dce8ff 0%, transparent 40%),
+        radial-gradient(circle at 95% 20%, #d9f3ea 0%, transparent 45%),
+        var(--bg);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+
+    .hero,
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+    }
+
+    .hero {
+      padding: 18px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.6rem;
+    }
+
+    p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .grid {
+      display: grid;
+      gap: 16px;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      padding: 16px;
+    }
+
+    .panel h2 {
+      margin: 0 0 12px;
+      font-size: 1.12rem;
+    }
+
+    .row {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: 1fr 1fr;
+      margin-bottom: 10px;
+    }
+
+    .row-1 {
+      grid-template-columns: 1fr;
+    }
+
+    label {
+      display: block;
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    input,
+    select,
+    textarea,
+    button {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font: inherit;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 72px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84rem;
+    }
+
+    .actions {
+      display: grid;
+      gap: 8px;
+      grid-template-columns: repeat(2, 1fr);
+      margin-top: 8px;
+    }
+
+    .actions-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    @media (max-width: 680px) {
+      .actions,
+      .actions-3,
+      .row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .btn {
+      cursor: pointer;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .btn.secondary {
+      background: #fff;
+      color: var(--accent);
+    }
+
+    .btn.good {
+      background: var(--accent-2);
+      border-color: var(--accent-2);
+    }
+
+    .btn.warn {
+      background: var(--danger);
+      border-color: var(--danger);
+    }
+
+    .code,
+    pre {
+      margin: 0;
+      background: #0f172a;
+      color: #d8e0f0;
+      border-radius: 12px;
+      padding: 10px;
+      overflow: auto;
+      font-size: 0.83rem;
+      line-height: 1.45;
+      min-height: 130px;
+    }
+
+    .small {
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin: 6px 0 0;
+    }
+
+    .status {
+      margin-top: 10px;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    .status.ok { color: var(--accent-2); }
+    .status.err { color: var(--danger); }
+
+    .links {
+      display: grid;
+      gap: 8px;
+      grid-template-columns: 1fr 1fr;
+      margin-top: 10px;
+    }
+
+    a.quick {
+      display: block;
+      text-decoration: none;
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      color: #0b3f78;
+      background: #f8fbff;
+      font-weight: 600;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 0.9rem;
+    }
+
+    th,
+    td {
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      padding: 8px;
+      vertical-align: top;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e8f3ff;
+      color: #0b3f78;
+      font-size: 0.76rem;
+      font-weight: 700;
+      margin-left: 6px;
+    }
+
+    .easy-grid {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    @media (max-width: 980px) {
+      .easy-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .easy-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      background: linear-gradient(180deg, #fbfdff 0%, #f4f8ff 100%);
+    }
+
+    .easy-card h3 {
+      margin: 0 0 6px;
+      font-size: 1rem;
+    }
+
+    .easy-card p {
+      font-size: 0.88rem;
+      min-height: 42px;
+      margin-bottom: 8px;
+    }
+
+    .easy-steps {
+      margin-top: 10px;
+      font-size: 0.88rem;
+      color: #102a44;
+      background: #f7fbff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      min-height: 72px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <h1>Room Binding Showcase <span class="pill">/admin/room-binding</span></h1>
+      <p>This page demonstrates both sides of room binding: frontend token flow and backend persistence. Use it live during your demo to bind, fetch, unbind, and verify active records.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Easy Demo Scenarios (One Click)</h2>
+      <p class="small">Use this when presenting to non-technical stakeholders. Click one story and the page performs the API steps for you.</p>
+      <div class="easy-grid">
+        <div class="easy-card">
+          <h3>John checks in and scans room QR</h3>
+          <p>Shows device binding for room 305 and confirms it can be fetched again.</p>
+          <button id="easyJohn" class="btn good" type="button">Run John Scenario</button>
+        </div>
+        <div class="easy-card">
+          <h3>Guest leaves, binding is removed</h3>
+          <p>Shows unbind flow and the backend no longer returns active binding.</p>
+          <button id="easyCheckout" class="btn warn" type="button">Run Checkout Scenario</button>
+        </div>
+        <div class="easy-card">
+          <h3>New guest not in seed list</h3>
+          <p>Shows token-only guest room 710 still binds correctly from QR token.</p>
+          <button id="easyTokenGuest" class="btn" type="button">Run Token-Guest Scenario</button>
+        </div>
+      </div>
+      <div id="easySteps" class="easy-steps">Choose a scenario to start.</div>
+    </section>
+
+    <section class="grid">
+      <article class="panel">
+        <h2>1) Frontend Simulation (Guest Side)</h2>
+
+        <div class="row">
+          <div>
+            <label for="deviceId">Device ID</label>
+            <input id="deviceId" />
+          </div>
+          <div>
+            <label for="room">Room</label>
+            <select id="room">
+              <option value="512">512 (seeded guest)</option>
+              <option value="305">305 (seeded guest)</option>
+              <option value="710">710 (token-only guest)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="guestName">Guest Name (for token)</label>
+            <input id="guestName" value="Demo Guest" />
+          </div>
+          <div>
+            <label for="email">Email (optional)</label>
+            <input id="email" placeholder="guest@example.com" />
+          </div>
+        </div>
+
+        <div class="row row-1">
+          <div>
+            <label for="token">Generated Guest Token (base64 JSON)</label>
+            <textarea id="token" readonly></textarea>
+          </div>
+        </div>
+
+        <div class="actions actions-3">
+          <button id="regenDevice" class="btn secondary" type="button">Generate Device ID</button>
+          <button id="regenToken" class="btn secondary" type="button">Regenerate Token</button>
+          <button id="copyToken" class="btn secondary" type="button">Copy Token</button>
+        </div>
+
+        <div class="actions">
+          <button id="bindBtn" class="btn good" type="button">POST /api/room/bind</button>
+          <button id="getBtn" class="btn" type="button">GET /api/room/bindings/:deviceId</button>
+          <button id="unbindBtn" class="btn warn" type="button">POST /api/room/unbind</button>
+          <button id="refreshAdmin" class="btn secondary" type="button">Refresh Admin List</button>
+        </div>
+
+        <div id="status" class="status"></div>
+
+        <div class="links">
+          <a id="guestLink" class="quick" href="/" target="_blank" rel="noopener noreferrer">Open Guest UI with Current Token</a>
+          <a class="quick" href="/admin" target="_blank" rel="noopener noreferrer">Open Existing Admin Dashboard</a>
+        </div>
+
+        <p class="small">Guest link uses <code>/?guest=&lt;token&gt;</code> to trigger the real frontend binding flow in <code>public/App.jsx</code>.</p>
+      </article>
+
+      <article class="panel">
+        <h2>2) Backend Visibility (Admin Side)</h2>
+        <p class="small">This calls <code>GET /api/admin/room-bindings</code> and displays active rows from <code>room_bindings</code>.</p>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Room</th>
+              <th>Guest</th>
+              <th>Last Seen</th>
+            </tr>
+          </thead>
+          <tbody id="bindingsBody">
+            <tr><td colspan="4">No rows loaded yet.</td></tr>
+          </tbody>
+        </table>
+
+        <h2 style="margin-top: 14px;">API Log</h2>
+        <pre id="log" class="code"></pre>
+        <div class="actions">
+          <button id="clearLog" class="btn secondary" type="button">Clear Log</button>
+          <button id="seedFromStorage" class="btn secondary" type="button">Use Browser device-id</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const el = {
+      deviceId: document.getElementById('deviceId'),
+      room: document.getElementById('room'),
+      guestName: document.getElementById('guestName'),
+      email: document.getElementById('email'),
+      token: document.getElementById('token'),
+      log: document.getElementById('log'),
+      status: document.getElementById('status'),
+      guestLink: document.getElementById('guestLink'),
+      bindingsBody: document.getElementById('bindingsBody'),
+      bindBtn: document.getElementById('bindBtn'),
+      getBtn: document.getElementById('getBtn'),
+      unbindBtn: document.getElementById('unbindBtn'),
+      refreshAdmin: document.getElementById('refreshAdmin'),
+      clearLog: document.getElementById('clearLog'),
+      regenDevice: document.getElementById('regenDevice'),
+      regenToken: document.getElementById('regenToken'),
+      copyToken: document.getElementById('copyToken'),
+      seedFromStorage: document.getElementById('seedFromStorage'),
+      easyJohn: document.getElementById('easyJohn'),
+      easyCheckout: document.getElementById('easyCheckout'),
+      easyTokenGuest: document.getElementById('easyTokenGuest'),
+      easySteps: document.getElementById('easySteps')
+    };
+
+    function uuid() {
+      if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+      return `device-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+    }
+
+    function toBase64(str) {
+      return btoa(unescape(encodeURIComponent(str)));
+    }
+
+    function log(entry, data) {
+      const line = `[${new Date().toLocaleTimeString()}] ${entry}`;
+      const payload = data ? `\n${JSON.stringify(data, null, 2)}` : '';
+      el.log.textContent = `${line}${payload}\n\n${el.log.textContent}`.trim();
+    }
+
+    function setStatus(message, ok = true) {
+      el.status.textContent = message;
+      el.status.className = `status ${ok ? 'ok' : 'err'}`;
+    }
+
+    function setEasySteps(lines) {
+      el.easySteps.textContent = lines.join('\n');
+    }
+
+    function wait(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function buildToken() {
+      const payload = {
+        name: el.guestName.value.trim() || 'Demo Guest',
+        room: el.room.value,
+        email: el.email.value.trim() || undefined
+      };
+      const token = toBase64(JSON.stringify(payload));
+      el.token.value = token;
+      el.guestLink.href = `/?guest=${encodeURIComponent(token)}`;
+      el.guestLink.textContent = `Open Guest UI with token for Room ${payload.room}`;
+      return token;
+    }
+
+    async function request(url, options) {
+      const res = await fetch(url, options);
+      const text = await res.text();
+      let data;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (error) {
+        data = { raw: text };
+      }
+      if (!res.ok) {
+        throw new Error((data && data.message) || `Request failed: ${res.status}`);
+      }
+      return data;
+    }
+
+    function renderBindings(rows) {
+      if (!rows || rows.length === 0) {
+        el.bindingsBody.innerHTML = '<tr><td colspan="4">No active bindings found.</td></tr>';
+        return;
+      }
+
+      el.bindingsBody.innerHTML = rows.map((row) => {
+        const guest = row.guest_name || row.guest_id || 'Unknown';
+        const lastSeen = row.last_seen ? new Date(row.last_seen).toLocaleString() : '-';
+        return `
+          <tr>
+            <td><code>${row.device_id}</code></td>
+            <td>Room ${row.room || '-'}</td>
+            <td>${guest}</td>
+            <td>${lastSeen}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function loadAdminBindings() {
+      try {
+        const data = await request('/api/admin/room-bindings?limit=30');
+        renderBindings(data.bindings);
+        log('GET /api/admin/room-bindings success', data);
+      } catch (error) {
+        setStatus(error.message, false);
+        log('GET /api/admin/room-bindings error', { message: error.message });
+      }
+    }
+
+    async function runScenario(type) {
+      const steps = ['Starting scenario...'];
+      setEasySteps(steps);
+
+      try {
+        if (type === 'john') {
+          el.guestName.value = 'John Smith';
+          el.room.value = '305';
+          el.email.value = 'john.smith@email.com';
+          el.deviceId.value = uuid();
+          buildToken();
+
+          steps.push('1) John scans room QR for Room 305.');
+          setEasySteps(steps);
+          await wait(220);
+
+          const bindData = await request('/api/room/bind', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId: el.deviceId.value.trim(), token: el.token.value })
+          });
+          log('Easy scenario: John bind', bindData);
+
+          steps.push('2) Backend creates room binding for this device.');
+          setEasySteps(steps);
+          await wait(220);
+
+          const getData = await request(`/api/room/bindings/${encodeURIComponent(el.deviceId.value.trim())}`);
+          log('Easy scenario: John get binding', getData);
+          steps.push(`3) App reload check returns Room ${getData?.guest?.room || '-'}.`);
+          steps.push('4) You can now click "Open Guest UI with token" to show real guest app state.');
+          setEasySteps(steps);
+          setStatus('John scenario completed');
+        }
+
+        if (type === 'checkout') {
+          steps.push('1) Simulate guest checkout by unbinding this device.');
+          setEasySteps(steps);
+          await request('/api/room/unbind', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId: el.deviceId.value.trim() })
+          });
+
+          await wait(220);
+          steps.push('2) Now request binding again to confirm it is gone.');
+          setEasySteps(steps);
+
+          try {
+            await request(`/api/room/bindings/${encodeURIComponent(el.deviceId.value.trim())}`);
+            steps.push('3) Unexpected: binding still returned (check backend state).');
+            setStatus('Checkout scenario completed with warning', false);
+          } catch (error) {
+            steps.push('3) Backend returns not found, so room charge is blocked until new QR scan.');
+            setStatus('Checkout scenario completed');
+          }
+
+          setEasySteps(steps);
+        }
+
+        if (type === 'tokenGuest') {
+          el.guestName.value = 'John WantsToBook';
+          el.room.value = '710';
+          el.email.value = 'john710@demo.local';
+          el.deviceId.value = uuid();
+          buildToken();
+
+          steps.push('1) New guest scans QR with room 710 token (not seeded in DB).');
+          setEasySteps(steps);
+          await wait(220);
+
+          const bindData = await request('/api/room/bind', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId: el.deviceId.value.trim(), token: el.token.value })
+          });
+          log('Easy scenario: token guest bind', bindData);
+
+          steps.push('2) Backend still binds device using token payload guest info.');
+          steps.push(`3) Bound room shown as ${bindData?.guest?.room || '-'}.`);
+          setEasySteps(steps);
+          setStatus('Token-guest scenario completed');
+        }
+
+        await loadAdminBindings();
+      } catch (error) {
+        steps.push(`Error: ${error.message}`);
+        setEasySteps(steps);
+        setStatus(error.message, false);
+      }
+    }
+
+    el.regenDevice.addEventListener('click', () => {
+      el.deviceId.value = uuid();
+      setStatus('Generated new device ID');
+    });
+
+    el.regenToken.addEventListener('click', () => {
+      buildToken();
+      setStatus('Token regenerated');
+    });
+
+    el.copyToken.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(el.token.value);
+        setStatus('Token copied to clipboard');
+      } catch (error) {
+        setStatus('Clipboard not available in this browser', false);
+      }
+    });
+
+    el.seedFromStorage.addEventListener('click', () => {
+      const stored = localStorage.getItem('device-id');
+      if (stored) {
+        el.deviceId.value = stored;
+        setStatus('Loaded device-id from localStorage');
+      } else {
+        setStatus('No device-id found in localStorage', false);
+      }
+    });
+
+    el.bindBtn.addEventListener('click', async () => {
+      const token = buildToken();
+      try {
+        const data = await request('/api/room/bind', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId: el.deviceId.value.trim(), token })
+        });
+        setStatus(`Bound device to Room ${data?.guest?.room || '-'}`);
+        log('POST /api/room/bind success', data);
+        await loadAdminBindings();
+      } catch (error) {
+        setStatus(error.message, false);
+        log('POST /api/room/bind error', { message: error.message });
+      }
+    });
+
+    el.getBtn.addEventListener('click', async () => {
+      try {
+        const data = await request(`/api/room/bindings/${encodeURIComponent(el.deviceId.value.trim())}`);
+        setStatus(`Binding exists for Room ${data?.guest?.room || '-'}`);
+        log('GET /api/room/bindings/:deviceId success', data);
+      } catch (error) {
+        setStatus(error.message, false);
+        log('GET /api/room/bindings/:deviceId error', { message: error.message });
+      }
+    });
+
+    el.unbindBtn.addEventListener('click', async () => {
+      try {
+        const data = await request('/api/room/unbind', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId: el.deviceId.value.trim() })
+        });
+        setStatus('Device unbound successfully');
+        log('POST /api/room/unbind success', data);
+        await loadAdminBindings();
+      } catch (error) {
+        setStatus(error.message, false);
+        log('POST /api/room/unbind error', { message: error.message });
+      }
+    });
+
+    el.refreshAdmin.addEventListener('click', loadAdminBindings);
+    el.clearLog.addEventListener('click', () => {
+      el.log.textContent = '';
+    });
+    el.easyJohn.addEventListener('click', () => runScenario('john'));
+    el.easyCheckout.addEventListener('click', () => runScenario('checkout'));
+    el.easyTokenGuest.addEventListener('click', () => runScenario('tokenGuest'));
+
+    (function init() {
+      el.deviceId.value = localStorage.getItem('device-id') || uuid();
+      buildToken();
+      setStatus('Showcase ready');
+      loadAdminBindings();
+    })();
+  </script>
+</body>
+</html>
